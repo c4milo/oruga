@@ -3,19 +3,15 @@
 //! A program that depends on oruga calls `generate` of this file for each source with handlers
 //! that wait, and makes a module of the file that it returns.
 //!
-//! `zig build test` runs the tests. `-Dvectors=<file>` hands the core's test another set of
-//! vectors, such as the full one of `lake env lean --run Vectors.lean full`.
+//! `zig build test` runs the tests (build/tests.zig), and `zig build lint` the lint
+//! (build/tools.zig).
 const std = @import("std");
+const tests = @import("build/tests.zig");
+const tools = @import("build/tools.zig");
 
 /// The generated file of `source`. `oruga` is the dependency, built for the host.
 pub fn generate(b: *std.Build, oruga: *std.Build.Dependency, source: std.Build.LazyPath) std.Build.LazyPath {
-    return run_generator(b, oruga.artifact("oruga"), source);
-}
-
-fn run_generator(b: *std.Build, program: *std.Build.Step.Compile, source: std.Build.LazyPath) std.Build.LazyPath {
-    const run = b.addRunArtifact(program);
-    run.addFileArg(source);
-    return run.addOutputFileArg("handlers.zig");
+    return tests.run_generator(b, oruga.artifact("oruga"), source);
 }
 
 pub fn build(b: *std.Build) void {
@@ -29,28 +25,12 @@ pub fn build(b: *std.Build) void {
     }) });
     b.installArtifact(program);
     if (b.pkg_hash.len != 0) return;
+    tools.add(b);
 
-    const test_step = b.step("test", "Run the tests");
-    const vectors = b.option([]const u8, "vectors", "Another file of vectors for the core's test");
-    const core_test = b.createModule(.{ .root_source_file = b.path("src/generator/lower_test.zig"), .target = target, .optimize = optimize });
-    const vectors_file: std.Build.LazyPath = if (vectors) |path| .{ .cwd_relative = path } else b.path("src/generator/lower_vectors.txt");
-    core_test.addAnonymousImport("vectors", .{ .root_source_file = vectors_file });
-    add_test(b, test_step, core_test);
-
-    const database = b.createModule(.{ .root_source_file = b.path("test/database.zig"), .target = target, .optimize = optimize });
-    for ([_][]const u8{ "report", "shapes" }) |name| {
-        const source = b.path(b.fmt("test/{s}.zig", .{name}));
-        const plain = b.createModule(.{ .root_source_file = source, .target = target, .optimize = optimize });
-        const generated = b.createModule(.{ .root_source_file = run_generator(b, program, source), .target = target, .optimize = optimize });
-        const tests = b.createModule(.{ .root_source_file = b.path(b.fmt("test/{s}_test.zig", .{name})), .target = target, .optimize = optimize });
-        for ([_]*std.Build.Module{ plain, generated, tests }) |module| module.addImport("database", database);
-        generated.addImport("oruga", runtime);
-        tests.addImport(b.fmt("{s}_source", .{name}), plain);
-        tests.addImport(name, generated);
-        add_test(b, test_step, tests);
-    }
-}
-
-fn add_test(b: *std.Build, step: *std.Build.Step, module: *std.Build.Module) void {
-    step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = module })).step);
+    tests.add(b, .{
+        .target = target,
+        .optimize = optimize,
+        .runtime = runtime,
+        .program = program,
+    });
 }

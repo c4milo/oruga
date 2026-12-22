@@ -11,17 +11,21 @@ fn drive(frame: anytype, stop_at: ?u32) @TypeOf(frame.*).WaitResult {
     }
 }
 
+/// Runs the source and the machine from the same start, and compares what they did.
+fn compare(start: db.Ctx, limit: u32) !void {
+    var a = start;
+    var b = start;
+    const want: anyerror!plain.Reply = plain.report(&a, 4, limit);
+    var frame = made.report(&b, 4, limit);
+    const got: anyerror!plain.Reply = if (drive(&frame, null)) |v| .{ .total = v.total, .names = v.names } else |e| e;
+    try std.testing.expectEqualStrings(a.out.items, b.out.items);
+    try std.testing.expectEqual(a.closed, b.closed);
+    try std.testing.expectEqualDeep(want, got);
+}
+
 test "a generated handler does what its source does, for each operation that fails" {
-    for (0..2) |active| for (0..8) |limit| for (0..14) |fail| for (0..3) |polls| {
-        var a: db.Ctx = .{ .fail_at = @intCast(fail), .polls = @intCast(polls), .is_active = active == 1 };
-        var b = a;
-        const want = plain.report(&a, 4, @intCast(limit));
-        var frame = made.report(&b, 4, @intCast(limit));
-        const got = drive(&frame, null);
-        try std.testing.expectEqualStrings(a.out.items, b.out.items);
-        try std.testing.expectEqual(a.closed, b.closed);
-        try std.testing.expectEqualDeep(@as(anyerror!plain.Reply, want), if (got) |v| @as(anyerror!plain.Reply, .{ .total = v.total, .names = v.names }) else |e| e);
-    };
+    for ([_]bool{ false, true }) |active| for (0..8) |limit| for (0..14) |fail| for (0..3) |polls|
+        try compare(.{ .fail_at = @intCast(fail), .polls = @intCast(polls), .is_active = active }, @intCast(limit));
 }
 
 test "a stop at each poll ends the handler, after its cleanup" {
