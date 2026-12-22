@@ -40,6 +40,23 @@ const Reader = struct {
     }
 };
 
+/// One arm, as proofs/Vectors.lean writes it.
+fn write(out: *std.ArrayList(u8), gpa: std.mem.Allocator, instr: core.Instr) !void {
+    switch (instr) {
+        .goto => |t| try out.print(gpa, "g{d}", .{t}),
+        .act => |a| for (a.exits, 0..) |x, i| {
+            try out.append(gpa, if (i == 0) 'a' else '.');
+            try out.print(gpa, "{d}", .{a.env.get(x)});
+        },
+        .branch => |b| try out.print(gpa, "b{d}.{d}", .{ b.yes, b.no }),
+        .wait => |w| {
+            try out.print(gpa, "w{d}", .{w.next});
+            if (w.cut) |cut| try out.print(gpa, ".{d}", .{cut});
+        },
+        .done => try out.append(gpa, '.'),
+    }
+}
+
 test "the Zig core gives the machine that the proved Lean one gives" {
     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
     defer arena.deinit();
@@ -54,13 +71,7 @@ test "the Zig core gives the machine that the proved Lean one gives" {
         var out: std.ArrayList(u8) = .empty;
         for (try l.compile(try r.stmt()), 0..) |instr, i| {
             if (i > 0) try out.append(gpa, ';');
-            switch (instr) {
-                .goto => |t| try out.print(gpa, "g{d}", .{t}),
-                .act => |a| for (a.exits, 0..) |x, j| try out.print(gpa, "{s}{d}", .{ if (j == 0) "a" else ".", a.env.get(x) }),
-                .branch => |b| try out.print(gpa, "b{d}.{d}", .{ b.yes, b.no }),
-                .wait => |w| if (w.cut) |c| try out.print(gpa, "w{d}.{d}", .{ w.next, c }) else try out.print(gpa, "w{d}", .{w.next}),
-                .done => try out.append(gpa, '.'),
-            }
+            try write(&out, gpa, instr);
         }
         try std.testing.expectEqualStrings(line[space + 1 ..], out.items);
     }

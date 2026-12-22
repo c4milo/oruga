@@ -21,29 +21,50 @@ pub fn inner(ctx: *db.Ctx, page: u32) db.Failure!u64 {
     return rows[0].amount;
 }
 
+/// A loop with a defer that waits, and a catch that waits inside another.
+pub fn letters(ctx: *db.Ctx, page: u32) !u64 {
+    var sum: u64 = 0;
+    for (0..3, "abc") |i, letter| {
+        defer wait(db.commit(ctx)) catch |e| ctx.log(e);
+        const amount = wait(inner(ctx, page)) catch |e| {
+            ctx.log(e);
+            wait(db.rollback(ctx)) catch |again| {
+                ctx.log(again);
+                break;
+            };
+            return e;
+        };
+        sum += amount + letter + i;
+        if (page == 9) break;
+    }
+    return sum;
+}
+
+/// Nested loops, with jumps from the inner one to the outer one.
+pub fn pages(ctx: *db.Ctx, first: u32) !u64 {
+    var sum: u64 = 0;
+    var page = first;
+    outer: while (page < 10) : (page += 7) {
+        for (0..3) |i| {
+            defer ctx.closed += 1;
+            if (i == 1 and page == 2) continue :outer;
+            sum += wait(letters(ctx, page)) catch |e| {
+                ctx.log(e);
+                break :outer;
+            };
+        }
+    }
+    return sum;
+}
+
+/// A switch in a loop, and an if that waits for what it captures.
 pub fn shapes(ctx: *db.Ctx) !u64 {
     var at: u32 = 0;
     var sum: u64 = 0;
-    outer: while (next_kind(&at)) |kind| {
+    while (next_kind(&at)) |kind| {
         defer ctx.closed += 1;
         switch (kind) {
-            .rows => |page| {
-                for (0..3, "abc") |i, letter| {
-                    defer wait(db.commit(ctx)) catch |e| ctx.log(e);
-                    if (i == 1 and page == 2) continue :outer;
-                    sum += letter + i;
-                    const amount = wait(inner(ctx, page)) catch |e| {
-                        ctx.log(e);
-                        wait(db.rollback(ctx)) catch |again| {
-                            ctx.log(again);
-                            break :outer;
-                        };
-                        return e;
-                    };
-                    sum += amount;
-                    if (page == 9) break;
-                }
-            },
+            .rows => |page| sum += try wait(pages(ctx, page)),
             .audit => |total| if (wait(db.audit(ctx, total))) |n| {
                 sum += n;
                 _ = try wait(db.find_user(ctx, n));
@@ -51,7 +72,7 @@ pub fn shapes(ctx: *db.Ctx) !u64 {
                 ctx.log(failure);
                 try wait(db.begin(ctx));
             },
-            .none => {},
+            .none => continue,
         }
     }
     if ((try wait(db.find_user(ctx, 3))).id != 4) return error.Wrong;
@@ -60,6 +81,33 @@ pub fn shapes(ctx: *db.Ctx) !u64 {
         try wait(db.commit(ctx));
     }
     return sum;
+}
+
+fn fallback(ctx: *db.Ctx) db.Failure!u64 {
+    ctx.log(ctx.closed);
+    return if (ctx.closed == 0) 5 else error.Gone;
+}
+
+/// Captures by pointer, an errdefer in a block with no wait, and a return with a try after a wait that failed.
+pub fn pointers(ctx: *db.Ctx) !u64 {
+    var list = [_]u64{ 1, 2, 3 };
+    for (&list, 1..) |*item, i| {
+        ctx.closed += 1;
+        const n = try wait(db.audit(ctx, i));
+        item.* += n;
+    }
+    for (list) |item| ctx.log(item);
+    ctx.closed %= 3;
+    const user = wait(db.find_user(ctx, 2)) catch return try fallback(ctx);
+    const team = wait(db.find_user(ctx, user.id)) catch {
+        ctx.closed = 1;
+        return try fallback(ctx);
+    };
+    {
+        errdefer ctx.log(ctx.closed);
+        if (ctx.polls == 2) return error.Wrong;
+    }
+    return list[0] + team.id;
 }
 
 pub fn no_value(ctx: *db.Ctx) !void {

@@ -46,9 +46,15 @@ pub const Env = union(enum) {
     loop: struct { up: *const Env, on: u32 },
     scope: struct { up: *const Env, err_only: bool, copies: []const Exit, first: u32, size: u32 },
 
+    /// The arms that end the machine.
+    fn ending(x: Exit) u32 {
+        if (x != .ret) return 0;
+        return if (x.ret) 2 else 1;
+    }
+
     pub fn get(env: *const Env, x: Exit) u32 {
         return switch (env.*) {
-            .top => if (x == .ret) (if (x.ret) 2 else 1) else 0,
+            .top => ending(x),
             .all => |l| l,
             .seq => |e| if (x == .next) e.mid else e.up.get(x),
             .loop => |e| if (x.goes_on()) e.on else e.up.get(x.leave_loop()),

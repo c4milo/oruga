@@ -4,6 +4,14 @@
     .version = "0.0.0",
     .fingerprint = 0x5e4579833b83702a,
     .minimum_zig_version = "0.16.0",
-    .dependencies = .{},
-    .paths = .{ "build.zig", "build.zig.zon", "src", "LICENSE" },
+    .dependencies = .{
+        // The developer tools alone. Only the root build asks for it, so a project that depends
+        // on oruga never fetches it.
+        .pepegrillo = .{
+            .url = "git+https://github.com/c4milo/pepegrillo#9ae244b9ab55eb8c7259a656d08db85c9f8c42e8",
+            .hash = "pepegrillo-0.0.0-axiFUFeJDACO8UB_GWT7OSbSKD2QOChXCg68MdfzduJq",
+            .lazy = true,
+        },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "build", "src", "LICENSE" },
 }

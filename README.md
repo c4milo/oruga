@@ -45,13 +45,19 @@ statements then run, and they can wait too.
 
 The proofs are about `lower` in `proofs/Oruga/Lower.lean`. `src/generator/lower.zig` repeats it, and
 a test compares the two on many small handlers. The code that reads Zig text and writes it is
-tested and not proved: `test/` runs each source and its machine, makes each operation fail in turn,
-and compares what they did.
+not proved. Three checks cover it:
+
+- The generator reads each file that it wrote with Zig's own parser, and compares where each arm
+  goes with the machine that `lower` made. A difference fails your build.
+- `zig build test` writes 60 random handlers. It runs each one and its machine from the same start,
+  with failures and with a stop at each poll, and compares what they did. `-Dseed=<n>` writes
+  others.
+- `test/` does the same for handlers written by hand, and holds one handler for each refusal.
 
 ## Build
 
 ```sh
-zig build test
+zig build test lint
 cd proofs && lake build
 ```
 
@@ -64,6 +70,7 @@ zig build test -Dvectors=/tmp/vectors.txt
 
 ## Not done
 
-- The complexity and file length rules of the author's other libraries are not enforced yet.
+- One statement holds one wait, and the wait must be what runs first in it. The generator refuses
+  the others and says what to change.
 - `errdefer` with a capture, blocks with a label, and loops with `else` are refused.
 - Compile errors in a generated file do not name the source line.
