@@ -1,0 +1,6 @@
+name = "oruga"
+defaultTargets = ["Oruga"]
+
+# Lean's core alone: no package.
+[[lean_lib]]
+name = "Oruga"
