@@ -58,7 +58,10 @@ pub fn add(b: *std.Build) void {
     lint.dependOn(&rules.step);
     lint.dependOn(&b.addFmt(.{ .paths = &(source_paths ++ .{"build.zig"}), .check = true }).step);
 
-    const messages = b.addRunArtifact(tool(b, pepegrillo, "commit_lint", "tools/commit_lint.zig"));
+    // The lint compiles this tool too, because a clone with no `origin/main` cannot run it.
+    const commit_lint = tool(b, pepegrillo, "commit_lint", "tools/commit_lint.zig");
+    lint.dependOn(&commit_lint.step);
+    const messages = b.addRunArtifact(commit_lint);
     messages.addArgs(&.{ "--range", "origin/main..HEAD" });
     commits.dependOn(&messages.step);
 }
