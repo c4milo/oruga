@@ -5,7 +5,7 @@ const pepegrillo = @import("pepegrillo");
 const rules = pepegrillo.lint.rules;
 
 const file_length = rules.file_length.Rule(.{
-    .scope = .{ .extensions = &.{".zig"}, .include_directories = &.{ "build", "src", "test", "tools" } },
+    .scope = .{ .extensions = &.{".zig"}, .include_directories = &.{ "build", "examples", "src", "test", "tools" } },
     .lines_max = 500,
     .message_suffix = "; split the file",
 });

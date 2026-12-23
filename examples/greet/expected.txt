@@ -1,0 +1,12 @@
+tick 0: call 0 waits
+tick 0: call 1 waits
+tick 0: call 2 waits
+tick 1: call 0 waits
+tick 1: call 1 waits
+tick 1: call 2 waits
+tick 2: call 0 waits
+tick 2: call 1 waits
+tick 2: call 2 waits
+tick 3: call 0 returned Ada
+tick 3: call 1 returned Grace
+tick 3: call 2 failed with NotFound
