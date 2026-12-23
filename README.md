@@ -22,7 +22,7 @@ At each `await`, the function saves its place and gives the thread back. When th
 goes on from that place. In between, the same thread does other work.
 
 > [!WARNING]
-> 0.1.0 is the first release, and it is a prototype. Until 1.0, a minor version can change each name.
+> Oruga is a prototype. Until 1.0, a minor version can change each name.
 
 The name is Spanish for a caterpillar, which moves one segment at a time.
 
@@ -87,7 +87,7 @@ A tick is one turn of the loop. No call holds the thread while it waits, so the 
 Add Oruga to your `build.zig.zon`:
 
 ```sh
-zig fetch --save git+https://github.com/c4milo/oruga#v0.1.0
+zig fetch --save git+https://github.com/c4milo/oruga#v0.1.1
 ```
 
 Put the functions that use `await` in a file of their own, such as `src/greet.zig`. In `build.zig`, give
