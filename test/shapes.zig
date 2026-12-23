@@ -117,3 +117,21 @@ pub fn no_value(ctx: *db.Ctx) !void {
 pub fn forever(ctx: *db.Ctx) !void {
     while (true) try await(db.begin(ctx));
 }
+
+/// A return with no value: alone, in each arm of an if, after a catch, in a switch, and in a loop that waits.
+pub fn returns(ctx: *db.Ctx, kind: u32) !void {
+    defer ctx.log(kind);
+    try await(db.begin(ctx));
+    if (kind == 1) return;
+    if (kind == 2) return else ctx.log(ctx.closed);
+    const user = await(db.find_user(ctx, 2)) catch return;
+    switch (user.id + kind) {
+        6 => return,
+        else => ctx.closed += 1,
+    }
+    for (0..3) |i| {
+        try await(db.commit(ctx));
+        if (i == 1) return;
+    }
+    return;
+}
