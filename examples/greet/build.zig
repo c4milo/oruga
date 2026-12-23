@@ -1,4 +1,4 @@
-//! Two calls of one handler share a thread. `zig build run` runs them.
+//! Three calls of one function share a thread. `zig build run` runs them.
 const std = @import("std");
 const oruga_build = @import("oruga");
 
@@ -14,19 +14,19 @@ pub fn build(b: *std.Build) void {
 
     // The generator runs on the machine that builds, so it takes the target of the host.
     const oruga = b.dependency("oruga", .{ .target = b.graph.host });
-    const handlers = b.createModule(.{
-        .root_source_file = oruga_build.generate(b, oruga, b.path("src/handlers.zig")),
+    const greet = b.createModule(.{
+        .root_source_file = oruga_build.generate(b, oruga, b.path("src/greet.zig")),
     });
-    // What `src/handlers.zig` imports. The generated file can import modules, and no files.
-    handlers.addImport("oruga", oruga.module("oruga"));
-    handlers.addImport("database", database);
+    // What `src/greet.zig` imports. The generated file can import modules, and no files.
+    greet.addImport("oruga", oruga.module("oruga"));
+    greet.addImport("database", database);
 
-    exe.root_module.addImport("handlers", handlers);
+    exe.root_module.addImport("greet", greet);
     exe.root_module.addImport("database", database);
     b.installArtifact(exe);
 
     const run = b.addRunArtifact(exe);
-    b.step("run", "Run two calls on one thread").dependOn(&run.step);
+    b.step("run", "Run three calls on one thread").dependOn(&run.step);
     const check = b.addRunArtifact(exe);
     check.expectStdOutEqual(@embedFile("expected.txt"));
     b.step("test", "Run them, and compare what they print").dependOn(&check.step);

@@ -5,4 +5,4 @@ contact_links:
     about: Report it in private, as SECURITY.md describes. Do not open a public issue.
   - name: Read what oruga does not accept yet
     url: https://github.com/c4milo/oruga#limits
-    about: The shapes of a handler that oruga refuses, and what to write in their place.
+    about: The shapes of a function that oruga refuses, and what to write in their place.

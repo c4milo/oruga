@@ -64,7 +64,7 @@ fn result_type(r: *reader.Reader, proto: Ast.full.FnProto) ![]const u8 {
     const source = tree.getNodeSource(node);
     if (is_inferred(tree, node)) return r.fmt("anyerror!{s}", .{source});
     if (tree.nodeTag(node) != .error_union)
-        return r.refuse(tree.firstToken(node), "a handler that waits returns an error union: a stop ends it with an error");
+        return r.refuse(tree.firstToken(node), "a function that waits returns an error union: a stop ends it with an error");
     const set, const payload = tree.nodeData(node).node_and_node;
     return r.fmt("({s} || error{{Stopped}})!{s}", .{ tree.getNodeSource(set), tree.getNodeSource(payload) });
 }
@@ -79,7 +79,7 @@ fn parameters(r: *reader.Reader, proto: Ast.full.FnProto) ![]const u8 {
     var starts: Out = .empty;
     var it = proto.iterate(r.tree);
     while (it.next()) |p| {
-        const ty = p.type_expr orelse return r.refuse(proto.lparen, "anytype cannot be a parameter of a handler that waits");
+        const ty = p.type_expr orelse return r.refuse(proto.lparen, "anytype cannot be a parameter of a function that waits");
         if (p.comptime_noalias) |t| return r.refuse(t, "a comptime parameter is not supported here");
         const l = try r.declare(r.tree.tokenSlice(p.name_token.?), false, r.tree.getNodeSource(ty));
         if (std.mem.eql(u8, l.name, "_")) continue;

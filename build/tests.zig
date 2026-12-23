@@ -14,8 +14,8 @@ pub const Options = struct {
 
 /// What oruga prints for test/refused.zig.
 const refusals = [_][]const u8{
-    "refused.zig:2:13: error: a handler that waits returns an error union: a stop ends it with an error",
-    "refused.zig:6:7: error: anytype cannot be a parameter of a handler that waits",
+    "refused.zig:2:13: error: a function that waits returns an error union: a stop ends it with an error",
+    "refused.zig:6:7: error: anytype cannot be a parameter of a function that waits",
     "refused.zig:9:10: error: a comptime parameter is not supported here",
     "refused.zig:13:9: error: await takes one thing to wait for",
     "refused.zig:16:15: error: a capture by pointer cannot live across a wait here",
@@ -31,8 +31,8 @@ const refusals = [_][]const u8{
     "refused.zig:51:5: error: a block with a label cannot hold a wait",
     "refused.zig:57:5: error: a comptime local cannot live in a frame",
     "refused.zig:61:29: error: put the wait after catch or orelse in a block",
-    "refused.zig:66:9: error: a function inside a handler that waits is not supported",
-    "refused.zig:71:15: error: @This() inside a handler that waits means the frame: name the type",
+    "refused.zig:66:9: error: a function inside a function that waits is not supported",
+    "refused.zig:71:15: error: @This() inside a function that waits means the frame: name the type",
     "refused.zig:78:13: error: no loop to leave here",
 };
 

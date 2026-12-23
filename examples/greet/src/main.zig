@@ -1,7 +1,7 @@
 //! An event loop in its smallest form: at each tick, poll each call that has not ended.
 const std = @import("std");
 const Database = @import("database").Database;
-const greet = @import("handlers").greet;
+const greet = @import("greet").greet;
 
 pub fn main(init: std.process.Init) !void {
     var buffer: [256]u8 = undefined;
@@ -9,7 +9,7 @@ pub fn main(init: std.process.Init) !void {
     const out = &stdout.interface;
 
     var db: Database = .{};
-    // A call of a generated handler runs nothing yet: it gives a struct that holds the arguments.
+    // A call of a generated function runs nothing yet: it gives a struct that holds the arguments.
     var calls = .{ greet(&db, 0), greet(&db, 1), greet(&db, 2) };
     var done = [_]bool{false} ** calls.len;
 

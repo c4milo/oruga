@@ -1,12 +1,12 @@
 name: Feature
-description: Ask for a shape of handler, or for something else that oruga does not do.
+description: Ask for a shape of function, or for something else that oruga does not do.
 labels: [enhancement]
 body:
   - type: textarea
     id: need
     attributes:
       label: What you want to write
-      description: The handler as you would like to write it.
+      description: The function as you would like to write it.
       render: zig
     validations:
       required: true

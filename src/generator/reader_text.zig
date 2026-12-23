@@ -125,7 +125,7 @@ fn plan(c: *Copy, n: Node) Error!void {
         .@"break", .@"continue" => if (try loop_exit(c, n)) |e| {
             c.replace(n, if (c.mode == .infer) .{ .text = "unreachable" } else .{ .exit = e });
         },
-        .fn_decl => return c.r.refuse(first, "a function inside a handler that waits is not supported"),
+        .fn_decl => return c.r.refuse(first, "a function inside a function that waits is not supported"),
         else => {},
     }
     if (c.mode == .infer and c.r.is_wait(n)) try plan_wait_type(c, n);
@@ -219,7 +219,7 @@ fn put(c: *Copy, t: Tok) Error!Tok {
 fn put_token(c: *Copy, t: Tok) Error!void {
     const slice = c.r.tree.tokenSlice(t);
     if (c.r.tree.tokenTag(t) == .builtin and std.mem.eql(u8, slice, "@This"))
-        return c.r.refuse(t, "@This() inside a handler that waits means the frame: name the type");
+        return c.r.refuse(t, "@This() inside a function that waits means the frame: name the type");
     if (names_value(c.r.tree, t)) if (c.r.find(slice)) |local| return c.x.name(local, c.mode);
     try c.x.write(slice);
 }
