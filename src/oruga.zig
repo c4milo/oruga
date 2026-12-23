@@ -29,6 +29,6 @@ pub fn Kept(comptime T: type, comptime name: []const u8) type {
 
 /// The end of a body without a return. The compiler reaches this only if the handler can.
 pub inline fn end_of_body(comptime T: type, result: *T) void {
-    if (@typeInfo(T).error_union.payload != void) @compileError("a handler can end without a return");
+    if (@typeInfo(T).error_union.payload != void) @compileError("a function that waits can end without a return");
     result.* = {};
 }

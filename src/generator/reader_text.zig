@@ -3,6 +3,7 @@
 const std = @import("std");
 const core = @import("lower.zig");
 const reader = @import("reader.zig");
+const source_lines = @import("source_lines.zig");
 const Ast = std.zig.Ast;
 const Node = Ast.Node.Index;
 const Tok = Ast.TokenIndex;
@@ -25,6 +26,8 @@ pub const Text = struct {
     exits: std.ArrayList(Exit) = .empty,
     /// The locals that an `infer` copy names.
     used: std.ArrayList(Local) = .empty,
+    /// The last token of the source that the text holds.
+    last: ?Tok = null,
 
     pub fn write(x: *Text, s: []const u8) !void {
         try x.out.appendSlice(x.r.gpa, s);
@@ -112,6 +115,7 @@ pub fn copy(r: *Reader, x: *Text, first: Tok, last: Tok, mode: Mode) Error!void 
     if (mode == .code) plan_hoists(&c);
     var t = first;
     while (t <= last) t = try put(&c, t) + 1;
+    x.last = last;
 }
 
 fn plan(c: *Copy, n: Node) Error!void {
@@ -206,13 +210,12 @@ fn put(c: *Copy, t: Tok) Error!Tok {
     else if (edit.keyword == .keep)
         try put_token(c, t);
     const closers = c.at(end).closers.items;
+    const takes_line = edit.skip == .none and source_lines.takes_line(c.r.tree.tokenTag(end));
+    if (takes_line and (closers.len > 0 or end == c.last)) try c.x.write("\n");
     std.mem.sort(Closer, closers, {}, Closer.later);
     // A replaced text took the closers of what it held.
     for (closers) |closer| if (edit.skip == .none or closer.start < t) try close(c.r, c.x, closer);
-    if (end < c.last) {
-        const tree = c.r.tree;
-        try c.x.write(tree.source[tree.tokenStart(end) + tree.tokenSlice(end).len .. tree.tokenStart(end + 1)]);
-    }
+    if (end < c.last) try source_lines.put_gap(c.r, &c.x.out, end);
     return end;
 }
 
@@ -334,6 +337,11 @@ pub fn copy_node(r: *Reader, x: *Text, n: Node) Error!void {
     return copy(r, x, r.tree.firstToken(n), r.tree.lastToken(n), .code);
 }
 
+/// A type as the source writes it. The comment at its end needs the line end after it.
+pub fn type_text(r: *Reader, n: Node) Error![]const u8 {
+    return r.fmt("{s}{s}\n    ", .{ r.tree.getNodeSource(n), try r.mark(r.tree.lastToken(n)) });
+}
+
 /// An expression that has the type of `shape` over `n`.
 pub fn typed(r: *Reader, comptime shape: []const u8, n: Node) Error![]const u8 {
     var x = r.new_text();
@@ -344,6 +352,6 @@ pub fn typed(r: *Reader, comptime shape: []const u8, n: Node) Error![]const u8 {
         try out.write(try r.fmt(" {s} {s} = _s.value(_T_{s});", .{ if (u.is_var) "var" else "const", u.name, u.field }));
         if (u.is_var) try out.write(try r.fmt(" _ = &{s};", .{u.name}));
     }
-    try out.write(try r.fmt(" break :_b " ++ shape ++ "; }})", .{x.out.items}));
+    try out.write(try r.fmt(" break :_b " ++ shape ++ "; }}){s}\n    ", .{ x.out.items, try r.mark(r.tree.lastToken(n)) }));
     return out.out.items;
 }

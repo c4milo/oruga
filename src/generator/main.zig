@@ -1,10 +1,13 @@
-//! oruga <in.zig> <out.zig>: rewrites each function that waits into a state machine.
+//! oruga <in.zig> <out.zig> [name]: rewrites each function that waits into a state machine.
+//! Errors and comments call the source `name`, or <in.zig> without it.
 //! It reads its own output back before it writes the file (read_back.zig).
 const std = @import("std");
 const core = @import("lower.zig");
 const read_back = @import("read_back.zig");
 const reader = @import("reader.zig");
 const reader_text = @import("reader_text.zig");
+const source_errors = @import("source_errors.zig");
+const source_lines = @import("source_lines.zig");
 const Ast = std.zig.Ast;
 
 const Out = std.ArrayList(u8);
@@ -42,14 +45,14 @@ fn print_arm(r: *reader.Reader, out: *Out, at: usize, instr: core.Instr) !void {
             const cut = if (w.cut) |c| try r.fmt("{{ _f.result = error.Stopped; continue :_sw {d}; }}\n", .{c}) else "";
             if (w.cut != null) try out.appendSlice(r.gpa, try r.fmt("                if (_f.halt and !_f.polled) {s}", .{cut}));
             try out.appendSlice(r.gpa, try r.fmt(
-                \\                const _v = _f.w.w{d}.wait_poll() orelse {{
+                \\                const _v = _f.w.w{d}.wait_poll() orelse {{{s}
                 \\                    _f.polled = true;
                 \\                    _f.state = {d};
                 \\                    return null;
                 \\                }};
                 \\                _f.polled = false;
                 \\
-            , .{ w.id, at }));
+            , .{ w.id, r.waits.items[w.id].mark, at }));
             if (w.cut != null) try out.appendSlice(r.gpa, try r.fmt("                if (_f.halt) {s}", .{cut}));
             try out.appendSlice(r.gpa, try r.fmt("                _f.r = .{{ .r{d} = _v }};\n                continue :_sw {d};\n            }},\n", .{ w.id, w.next }));
         },
@@ -81,7 +84,7 @@ fn parameters(r: *reader.Reader, proto: Ast.full.FnProto) ![]const u8 {
     while (it.next()) |p| {
         const ty = p.type_expr orelse return r.refuse(proto.lparen, "anytype cannot be a parameter of a function that waits");
         if (p.comptime_noalias) |t| return r.refuse(t, "a comptime parameter is not supported here");
-        const l = try r.declare(r.tree.tokenSlice(p.name_token.?), false, r.tree.getNodeSource(ty));
+        const l = try r.declare(r.tree.tokenSlice(p.name_token.?), false, try r.type_text(ty));
         if (std.mem.eql(u8, l.name, "_")) continue;
         try r.locals.append(r.gpa, l);
         try starts.appendSlice(r.gpa, try r.fmt(" .{s} = {s},", .{ l.field, l.name }));
@@ -97,6 +100,7 @@ fn machine(r: *reader.Reader, body: Ast.Node.Index) ![]const core.Instr {
     if (stmts.len == 0 or r.tree.nodeTag(stmts[stmts.len - 1]) != .@"return") {
         var end = r.new_text();
         try end.write("_s.end_of_body(WaitResult, &_f.result);");
+        end.last = r.tree.lastToken(body);
         stmt = try r.seq(stmt, try r.act(&end, false));
     }
     var lowering: core.Lowering = .{ .gpa = r.gpa };
@@ -114,20 +118,20 @@ fn function(r: *reader.Reader, out: *Out, proto: Ast.full.FnProto, body: Ast.Nod
     const result_node = proto.ast.return_type.unwrap().?;
     const head_end = tree.firstToken(result_node) - @intFromBool(is_inferred(tree, result_node));
     try out.appendSlice(r.gpa, tree.source[tree.tokenStart(proto.firstToken())..tree.tokenStart(head_end)]);
-    try out.appendSlice(r.gpa, try r.fmt("{s}_frame {{\n    return .{{{s} }};\n}}\n\n", .{ name, starts }));
+    try out.appendSlice(r.gpa, try r.fmt("{s}_frame {{{s}\n    return .{{{s} }};\n}}\n\n", .{ name, try r.mark(head_end), starts }));
     try out.appendSlice(r.gpa, try r.fmt(
         \\pub const {s}_frame = struct {{
         \\    const _F = @This();
-        \\    pub const WaitResult = {s};
+        \\    pub const WaitResult = {s};{s}
         \\{s}{s}    state: u16 = 3,
         \\    halt: bool = false,
         \\    polled: bool = false,
         \\    result: WaitResult = undefined,
         \\    w: union {{
-    , .{ name, result, r.decls.items, r.fields.items }));
-    for (r.waits.items, 0..) |w, i| try out.appendSlice(r.gpa, try r.fmt(" w{d}: {s},", .{ i, w.pending }));
+    , .{ name, result, try r.mark(head_end), r.decls.items, r.fields.items }));
+    for (0..r.waits.items.len) |i| try out.appendSlice(r.gpa, try r.fmt(" w{d}: _P{d},", .{ i, i }));
     try out.appendSlice(r.gpa, " } = undefined,\n    r: union {");
-    for (r.waits.items, 0..) |w, i| try out.appendSlice(r.gpa, try r.fmt(" r{d}: {s}.WaitResult,", .{ i, w.pending }));
+    for (0..r.waits.items.len) |i| try out.appendSlice(r.gpa, try r.fmt(" r{d}: _P{d}.WaitResult,", .{ i, i }));
     try out.appendSlice(r.gpa,
         \\ } = undefined,
         \\
@@ -163,37 +167,57 @@ fn function(r: *reader.Reader, out: *Out, proto: Ast.full.FnProto, body: Ast.Nod
     return .{ .name = try r.fmt("{s}_frame", .{name}), .code = code };
 }
 
+/// What a run wrote so far.
+const Output = struct {
+    text: Out = .empty,
+    machines: std.ArrayList(read_back.Machine) = .empty,
+    /// Whether oruga refused a function.
+    refused: bool = false,
+};
+
+/// Rewrites each function that waits, and copies the rest.
+fn rewrite(gpa: std.mem.Allocator, tree: *const Ast, path: []const u8) !Output {
+    var o: Output = .{};
+    var rest: reader.Reader = .{ .gpa = gpa, .tree = tree, .path = path };
+    try o.text.appendSlice(gpa, "// Generated. Do not edit. A comment at the end of a line names its line in the source.\n");
+    try o.text.appendSlice(gpa, tree.source[0..tree.tokenStart(0)]);
+    var at: Ast.TokenIndex = 0;
+    for (1..tree.nodes.len) |i| {
+        const n: Ast.Node.Index = @enumFromInt(i);
+        if (tree.nodeTag(n) != .fn_decl) continue;
+        const proto_node, const body = tree.nodeData(n).node_and_node;
+        var r: reader.Reader = .{ .gpa = gpa, .tree = tree, .path = path };
+        if (r.count_waits(tree.firstToken(body), tree.lastToken(body)) == 0) continue;
+        var buffer: [1]Ast.Node.Index = undefined;
+        const proto = tree.fullFnProto(&buffer, proto_node).?;
+        try source_lines.put_tokens(&rest, &o.text, at, proto.firstToken());
+        if (function(&r, &o.text, proto, body)) |m| try o.machines.append(gpa, m) else |e| switch (e) {
+            error.Refused => o.refused = true,
+            else => return e,
+        }
+        at = tree.lastToken(body) + 1;
+        try source_lines.put_gap(&rest, &o.text, at - 1);
+    }
+    // The last token is the end of the file.
+    try source_lines.put_tokens(&rest, &o.text, at, @intCast(tree.tokens.len - 1));
+    try o.text.appendSlice(gpa, "\nconst _s = @import(\"oruga\");\n");
+    return o;
+}
+
 pub fn main(init: std.process.Init) !void {
     const gpa = init.arena.allocator();
     const io = init.io;
     const args = try init.minimal.args.toSlice(gpa);
+    const path = if (args.len > 3) args[3] else args[1];
     const source = try std.Io.Dir.cwd().readFileAllocOptions(io, args[1], gpa, .limited(1 << 20), .of(u8), 0);
     const tree = try Ast.parse(gpa, source, .zig);
-    if (tree.errors.len != 0) return error.SourceDoesNotParse;
-    var out: Out = .empty;
-    try out.appendSlice(gpa, "// Generated. Do not edit.\n");
-    var at: usize = 0;
-    var failed = false;
-    var machines: std.ArrayList(read_back.Machine) = .empty;
-    for (0..tree.nodes.len) |i| {
-        const n: Ast.Node.Index = @enumFromInt(i);
-        if (i == 0 or tree.nodeTag(n) != .fn_decl) continue;
-        const proto_node, const body = tree.nodeData(n).node_and_node;
-        var r: reader.Reader = .{ .gpa = gpa, .tree = &tree, .path = args[1] };
-        if (r.count_waits(tree.firstToken(body), tree.lastToken(body)) == 0) continue;
-        var buffer: [1]Ast.Node.Index = undefined;
-        const proto = tree.fullFnProto(&buffer, proto_node).?;
-        const start = tree.tokenStart(proto.firstToken());
-        try out.appendSlice(gpa, source[at..start]);
-        if (function(&r, &out, proto, body)) |m| try machines.append(gpa, m) else |e| switch (e) {
-            error.Refused => failed = true,
-            else => return e,
-        }
-        at = tree.tokenStart(tree.lastToken(body)) + 1;
+    if (tree.errors.len != 0) {
+        _ = try source_errors.report(gpa, io, tree, path);
+        std.process.exit(1);
     }
-    try out.appendSlice(gpa, source[at..]);
-    try out.appendSlice(gpa, "\nconst _s = @import(\"oruga\");\n");
-    if (failed) std.process.exit(1);
-    try read_back.check(gpa, try gpa.dupeZ(u8, out.items), machines.items);
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = args[2], .data = out.items });
+    // What oruga refuses comes first: it says what to write in place of a wait.
+    const o = try rewrite(gpa, &tree, path);
+    if (o.refused or try source_errors.report(gpa, io, tree, path)) std.process.exit(1);
+    try read_back.check(gpa, try gpa.dupeZ(u8, o.text.items), o.machines.items);
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = args[2], .data = o.text.items });
 }

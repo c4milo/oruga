@@ -65,3 +65,15 @@ test "a handler that never returns ends at a stop" {
     _ = other.wait_poll();
     try other.wait_poll().?;
 }
+
+test "a string of many lines keeps its text" {
+    for (0..3) |fail| for (0..2) |closed| {
+        var a: db.Ctx = .{ .fail_at = @intCast(fail), .closed = @intCast(closed) };
+        var b = a;
+        const want: anyerror![]const u8 = plain.strings(&a);
+        var frame = made.strings(&b);
+        const got: anyerror![]const u8 = while (true) if (frame.wait_poll()) |v| break v;
+        try std.testing.expectEqualStrings(a.out.items, b.out.items);
+        if (want) |text| try std.testing.expectEqualStrings(text, try got) else |err| try std.testing.expectError(err, got);
+    };
+}

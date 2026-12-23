@@ -212,7 +212,9 @@ refuses:
 
 Two more limits:
 
-- A compile error in a generated file names a line of that file, and not of your source.
+- Zig finds some mistakes, such as a wrong type, only in the generated file. The error then starts
+  with a line of that file. The line that Zig prints under it ends with the line of your source, as
+  `// src/greet.zig:7`.
 - Oruga wakes nothing. When an answer arrives, your loop must know which call it is for.
 
 ## When to choose something else

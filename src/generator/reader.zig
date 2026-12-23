@@ -3,6 +3,7 @@
 const std = @import("std");
 const core = @import("lower.zig");
 const reader_text = @import("reader_text.zig");
+const source_lines = @import("source_lines.zig");
 const reader_statement = @import("reader_statement.zig");
 const reader_branch = @import("reader_branch.zig");
 const reader_loop = @import("reader_loop.zig");
@@ -15,7 +16,8 @@ pub const Text = reader_text.Text;
 
 pub const Error = std.mem.Allocator.Error || error{Refused};
 pub const Act = struct { text: []const u8, ends: bool = false };
-pub const Wait = struct { pending: []const u8 };
+/// The comment that names the line of a wait.
+pub const Wait = struct { mark: []const u8 };
 pub const Local = struct { name: []const u8, field: []const u8, is_var: bool };
 /// The local that a declaration makes.
 pub const Dest = struct { name: []const u8, is_var: bool, ty: []const u8 };
@@ -42,6 +44,8 @@ pub const Reader = struct {
     pub const copy = reader_text.copy;
     pub const copy_node = reader_text.copy_node;
     pub const typed = reader_text.typed;
+    pub const type_text = reader_text.type_text;
+    pub const mark = source_lines.mark;
     pub const new_text = reader_text.new_text;
     pub const hoist = reader_statement.hoist;
     pub const block = reader_statement.block;
@@ -145,6 +149,7 @@ pub const Reader = struct {
     }
 
     pub fn act(r: *Reader, x: *Text, ends: bool) !*const Stmt {
+        if (x.last) |t| try x.write(try r.mark(t));
         try r.acts.append(r.gpa, .{ .text = x.out.items, .ends = ends });
         // The text's marks count exits from its own list, so `next` goes last when it is there.
         if (!ends or x.exits.items.len == 0) {

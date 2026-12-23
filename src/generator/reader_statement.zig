@@ -20,8 +20,8 @@ pub fn hoist(r: *Reader, root: Node) Error!*const Stmt {
     while (!r.is_wait(n)) n = try runs_first(r, n);
     const op = try r.call_operand(n);
     const id: u32 = @intCast(r.waits.items.len);
-    const ty = try r.typed("{s}", op);
-    try r.waits.append(r.gpa, .{ .pending = ty });
+    try r.decls.appendSlice(r.gpa, try r.fmt("    const _P{d} = {s};\n", .{ id, try r.typed("{s}", op) }));
+    try r.waits.append(r.gpa, .{ .mark = try r.mark(r.tree.lastToken(n)) });
     var x = r.new_text();
     try x.write(try r.fmt("_f.w = .{{ .w{d} = ", .{id}));
     try r.copy_node(&x, op);
@@ -137,13 +137,14 @@ pub fn local(r: *Reader, n: Node, v: Ast.full.VarDecl) Error!*const Stmt {
     const value = v.ast.init_node.unwrap().?;
     const name = r.tree.tokenSlice(v.ast.mut_token + 1);
     const is_var = r.tree.tokenTag(v.ast.mut_token) == .keyword_var;
-    const ty = if (v.ast.type_node.unwrap()) |t| r.tree.getNodeSource(t) else try r.typed("{s}", value);
+    const ty = if (v.ast.type_node.unwrap()) |t| try r.type_text(t) else try r.typed("{s}", value);
     if (try r.handled(value, .{ .name = name, .is_var = is_var, .ty = ty })) |s| return s;
     const before = try r.hoist(value);
     var x = r.new_text();
     try r.copy_node(&x, value);
     const l = try r.bring(name, is_var, ty);
-    x.out.items = try r.fmt("_f.{s} = {s};", .{ l.field, x.out.items });
+    try x.out.insertSlice(r.gpa, 0, try r.fmt("_f.{s} = ", .{l.field}));
+    try x.write(";");
     return r.seq(before, try r.act(&x, false));
 }
 

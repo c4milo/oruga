@@ -157,3 +157,22 @@ pub fn captures(ctx: *db.Ctx) !u64 {
     };
     return first.id + second.id + third.id + fourth.id;
 }
+
+/// Strings of many lines: a comment after a line of one would become a part of it.
+pub fn strings(ctx: *db.Ctx) ![]const u8 {
+    const query =
+        \\select id
+        \\from users
+    ;
+    ctx.log(query.len); // A comment of the source.
+    try await(db.commit(ctx));
+    ctx.print(
+        \\{d}
+        \\
+    , .{query.len});
+    if (ctx.closed == 0) return
+    \\none
+    \\closed
+    ;
+    return query;
+}
