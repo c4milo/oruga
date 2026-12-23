@@ -51,5 +51,9 @@ test "a choice, a block and a loop that wait give the value of their source" {
         try compare("loops", .{@as(u32, @intCast(kind))});
         try compare("outer_loops", .{@as(u32, @intCast(kind))});
     }
+    for (0..3) |kind| {
+        try compare("each_case_returns", .{@as(u32, @intCast(kind))});
+        try compare("endless", .{@as(u32, @intCast(kind * 7))});
+    }
     for (0..3) |kind| try compare("ends", .{@as(u32, @intCast(kind))});
 }

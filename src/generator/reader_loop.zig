@@ -14,12 +14,15 @@ pub fn while_(r: *Reader, n: Node, w: Ast.full.While, dest: ?Local) Error!*const
     const depth = r.locals.items.len;
     defer r.locals.shrinkRetainingCapacity(depth);
     const before = try r.prepare(w.ast.cond_expr, .{});
-    const flag = try r.declare("more", false, "bool");
+    // A loop with no `else` keeps no flag, because each pass would pay for it.
+    const flag = if (w.ast.else_expr != .none) try r.declare("more", false, "bool") else null;
     var x = r.new_text();
     try x.write("if (");
     try r.copy_node(&x, w.ast.cond_expr);
     const store = try r.capture(w.payload_token, "if ({s}) |_v| _v else unreachable", w.ast.cond_expr, w.error_token != null);
-    try x.write(try r.fmt(") {s}{{ {s}_f.{s} = true; }} else ", .{ store.bar, store.text, flag.field }));
+    try x.write(try r.fmt(") {s}{{ {s}", .{ store.bar, store.text }));
+    if (flag) |l| try x.write(try r.fmt("_f.{s} = true; ", .{l.field}));
+    try x.write("} else ");
     // The step after a pass can use what the condition gave.
     const post = if (w.ast.cont_expr.unwrap()) |c| try r.body_of(c) else try r.make(.skip);
     try r.enter(w.label_token, dest, true);
@@ -28,15 +31,32 @@ pub fn while_(r: *Reader, n: Node, w: Ast.full.While, dest: ?Local) Error!*const
 
     r.locals.shrinkRetainingCapacity(depth);
     const other = try r.error_capture(w.error_token, w.ast.cond_expr);
-    try x.write(try r.fmt("{s}{{ {s}_f.{s} = false; }}", .{ other.bar, other.text, flag.field }));
-    const last = try at_end(r, w.ast.else_expr.unwrap(), dest);
-    const pass = try r.seq(before, try r.seq(try r.act(&x, false), try r.choose(flag, body, last)));
-    return r.make(.{ .loop = .{ .body = pass, .post = post } });
+    const pass = if (flag) |l| pass: {
+        try x.write(try r.fmt("{s}{{ {s}_f.{s} = false; }}", .{ other.bar, other.text, l.field }));
+        const last = try at_end(r, w.ast.else_expr.unwrap().?, dest);
+        break :pass try r.seq(try r.act(&x, false), try r.choose(l, body, last));
+    } else if (is_true(r, w)) body else pass: {
+        try x.write(other.bar);
+        try leave_now(&x);
+        break :pass try r.seq(try r.act(&x, false), body);
+    };
+    return r.make(.{ .loop = .{ .body = try r.seq(before, pass), .post = post } });
+}
+
+/// Whether a loop is `while (true)`, which ends by a jump alone.
+fn is_true(r: *Reader, w: Ast.full.While) bool {
+    return w.payload_token == null and std.mem.eql(u8, r.tree.getNodeSource(w.ast.cond_expr), "true");
+}
+
+/// Ends the loop from inside the text of a step.
+fn leave_now(x: *reader.Text) Error!void {
+    try x.write("continue :_sw ");
+    try x.exit(.{ .brk = 0 });
+    try x.write(";");
 }
 
 /// What runs when the condition of a loop ends it: the `else`, whose jumps leave outer loops.
-fn at_end(r: *Reader, else_expr: ?Node, dest: ?Local) Error!*const Stmt {
-    const n = else_expr orelse return r.leave();
+fn at_end(r: *Reader, n: Node, dest: ?Local) Error!*const Stmt {
     try r.enter(null, null, false);
     defer _ = r.loops.pop();
     return r.seq(try r.into(n, dest), try r.leave());
@@ -64,6 +84,23 @@ const For = struct {
         try f.captures.append(f.r.gpa, l);
         return l;
     }
+
+    /// One pass: `body` while an item is left, and then `last`, or the end of the loop.
+    fn pass_of(f: *For, length: []const u8, body: *const Stmt, last: ?*const Stmt) Error!*const Stmt {
+        const r = f.r;
+        var next = r.new_text();
+        const ending = last orelse {
+            // One step tests the end and takes the captures, with no flag for each pass to store.
+            try next.write(try r.fmt("if (_f.{s} >= {s}) ", .{ f.index.field, length }));
+            try leave_now(&next);
+            try next.write(f.take.out.items);
+            return r.seq(try r.act(&next, false), body);
+        };
+        const more = try r.declare("more", false, "bool");
+        try next.write(try r.fmt("_f.{s} = _f.{s} < {s};", .{ more.field, f.index.field, length }));
+        const taken = try r.seq(try r.act(&f.take, false), body);
+        return r.seq(try r.act(&next, false), try r.choose(more, taken, ending));
+    }
 };
 
 pub fn for_(r: *Reader, n: Node, f: Ast.full.For, dest: ?Local) Error!*const Stmt {
@@ -89,17 +126,14 @@ pub fn for_(r: *Reader, n: Node, f: Ast.full.For, dest: ?Local) Error!*const Stm
     }
     const length = loop.length orelse return r.refuse(first, "a for loop needs an end");
     // Reads the `else` first, because it cannot use the captures.
-    const last = try at_end(r, f.ast.else_expr.unwrap(), dest);
+    const last = if (f.ast.else_expr.unwrap()) |e| try at_end(r, e, dest) else null;
     try r.locals.appendSlice(r.gpa, loop.captures.items);
-    const more = try r.declare("more", false, "bool");
-    var next = r.new_text();
-    try next.write(try r.fmt("_f.{s} = _f.{s} < {s};", .{ more.field, index.field, length }));
     try r.enter(f.label_token, dest, true);
-    const body = try r.seq(try r.act(&loop.take, false), try r.body_of(f.ast.then_expr));
+    const inner = try r.body_of(f.ast.then_expr);
     _ = r.loops.pop();
     var step = r.new_text();
     try step.write(try r.fmt("_f.{s} += 1;", .{index.field}));
-    const pass = try r.seq(try r.act(&next, false), try r.choose(more, body, last));
+    const pass = try loop.pass_of(length, inner, last);
     return r.seq(loop.start, try r.make(.{ .loop = .{ .body = pass, .post = try r.act(&step, false) } }));
 }
 

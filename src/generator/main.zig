@@ -97,14 +97,20 @@ fn machine(r: *reader.Reader, body: Ast.Node.Index) ![]const core.Instr {
     var buffer: [2]Ast.Node.Index = undefined;
     const stmts = try r.gpa.dupe(Ast.Node.Index, r.tree.blockStatements(&buffer, body).?);
     var stmt = try r.block(stmts);
-    if (stmts.len == 0 or r.tree.nodeTag(stmts[stmts.len - 1]) != .@"return") {
+    var lowering: core.Lowering = .{ .gpa = r.gpa };
+    if (goes_on(try lowering.exits(true, stmt))) {
         var end = r.new_text();
         try end.write("_s.end_of_body(WaitResult, &_f.result);");
         end.last = r.tree.lastToken(body);
         stmt = try r.seq(stmt, try r.act(&end, false));
     }
-    var lowering: core.Lowering = .{ .gpa = r.gpa };
     return lowering.compile(stmt);
+}
+
+/// Whether a body with these exits can end without a return.
+fn goes_on(exits: []const core.Exit) bool {
+    for (exits) |exit| if (exit == .next) return true;
+    return false;
 }
 
 fn function(r: *reader.Reader, out: *Out, proto: Ast.full.FnProto, body: Ast.Node.Index) !read_back.Machine {

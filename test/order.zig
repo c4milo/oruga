@@ -188,3 +188,25 @@ pub fn ends(ctx: *db.Ctx, kind: u32) !u64 {
         else => unreachable,
     };
 }
+
+/// Each case returns, so nothing runs after the `switch`.
+pub fn each_case_returns(ctx: *db.Ctx, kind: u32) !u64 {
+    switch (kind) {
+        0 => return try await(db.number(ctx, 1)),
+        1 => {
+            try await(db.commit(ctx));
+            return error.Wrong;
+        },
+        else => return kind,
+    }
+}
+
+/// Only a `return` ends the loop.
+pub fn endless(ctx: *db.Ctx, kind: u32) !u64 {
+    var n: u64 = 0;
+    while (true) : (n += 1) {
+        if (try await(db.number(ctx, @intCast(n))) == kind) return n;
+        if (n == 4) continue;
+        if (n > 6) return error.Wrong;
+    }
+}
