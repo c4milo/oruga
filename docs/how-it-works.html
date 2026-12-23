@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!-- The source of how-it-works-light.png and how-it-works-dark.png, which the README shows. Open it in
+     a browser at 1000 pixels wide, with ?dark for the second one, and capture `main` at scale 2. The
+     fonts are Inter and JetBrains Mono. -->
+<html lang="en"><meta charset="utf-8"><title>How oruga works</title>
+<style>
+:root{--bg:#fff;--ink:#0b0f0a;--dim:#5d6659;--line:#d5dad1;--card:#f7f8f5;--hot:#3f8f1f;--tint:#e6f4dd}
+.dark{--bg:#0d1117;--ink:#f0f4ee;--dim:#9aa596;--line:#30372d;--card:#151b19;--hot:#8ed45f;--tint:#1d3016}
+*{box-sizing:border-box}body{margin:0;background:var(--bg)}
+main{width:1000px;padding:28px;background:var(--bg);color:var(--ink);font:500 23px/1.4 "Inter Variable",Inter,sans-serif}
+h2{font-size:21px;font-weight:600;color:var(--dim);margin:0 0 14px}
+.row{display:grid;align-items:stretch}
+.build{grid-template-columns:1fr 150px 390px}
+.run{grid-template-columns:270px 1fr 390px}
+.card{border:1.5px solid var(--line);border-radius:14px;background:var(--card);padding:18px 22px}
+.card b{display:block;font-weight:650;font-size:25px}.card small{display:block;font-size:21px;color:var(--dim)}
+code{font:500 20px/1.75 "JetBrains Mono Variable","JetBrains Mono",monospace;display:block;white-space:pre}
+i{font-style:normal;color:var(--hot);font-weight:700}
+.arrow{position:relative;align-self:center;text-align:center;font-size:21px;padding:0 14px}
+.arrow svg{display:block;width:100%;height:18px;overflow:visible}
+.arrow path{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.arrow code{font-size:21px;line-height:1.5}
+.states{display:grid;gap:8px;margin-top:12px}
+.states div{display:grid;grid-template-columns:44px 1fr;gap:12px;align-items:center;font-size:21px}
+.states span{display:grid;place-items:center;height:36px;border-radius:9px;border:1.5px solid var(--line);font:600 19px "JetBrains Mono Variable","JetBrains Mono",monospace}
+.states .on span{background:var(--hot);border-color:var(--hot);color:var(--bg)}
+.states .on{font-weight:650}
+hr{border:0;border-top:1.5px solid var(--line);margin:26px 0 20px}
+.center{display:grid;align-content:center}
+</style>
+<main>
+<h2>When your program builds</h2>
+<div class="row build">
+<div class="card"><b>Your handler</b><code>fn greet(db, id) {
+  session = <i>await</i>(open)
+  row     = <i>await</i>(find)
+  return row.name
+}</code></div>
+<div class="arrow center"><b>oruga</b><svg viewBox="0 0 120 18" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M0 9H119M110 2l9 7-9 7"/></svg></div>
+<div class="card"><b>A struct with states</b><div class="states">
+<div><span>4</span>waits for the session</div><div class="on"><span>7</span>waits for the row</div><div><span>9</span>returns the name</div></div></div>
+</div>
+<hr>
+<h2>When it runs</h2>
+<div class="row run">
+<div class="card center"><b>Your event loop</b><small>one thread</small></div>
+<div class="arrow center"><code>wait_poll()</code><svg viewBox="0 0 280 18" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M0 9H279M270 2l9 7-9 7"/></svg><div style="height:12px"></div><svg viewBox="0 0 280 18" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M280 9H1M10 2L1 9l9 7"/></svg><div>null, or the result</div></div>
+<div class="card center"><b>One paused call</b><code>state   = <i>7</i>
+session = open</code><small>no stack and no thread</small></div>
+</div>
+</main>
+<script>if (location.search === "?dark") document.body.className = "dark"</script>
+</html>

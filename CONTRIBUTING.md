@@ -65,4 +65,5 @@ CI runs all of these on each pull request.
 | [proofs/](proofs) | The Lean proofs, and the program that writes handlers for the comparison |
 | [test/](test) | Handlers written by hand, random handlers, and one handler for each refusal |
 | [examples/greet/](examples/greet) | A whole program, which the README shows |
+| [docs/](docs) | The picture of the README, and the page that it is made from |
 | [build/](build) and [tools/](tools) | The steps of the build, the linters, and the install scripts of CI |

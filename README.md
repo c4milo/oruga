@@ -154,13 +154,10 @@ oruga reads your handlers when your program builds, and cuts each one at its `aw
 becomes a numbered state of a `switch`. A local that lives across an `await` becomes a field of the
 struct.
 
-```mermaid
-flowchart LR
-    source["handlers.zig<br/>what you write"] --> generator["oruga<br/>in your build"]
-    generator --> file["generated file<br/>a struct for each handler"]
-    file --> program["your program"]
-    loop["your event loop"] -->|"wait_poll"| file
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.png">
+  <img src="docs/how-it-works-light.png" width="760" alt="When your program builds, oruga turns your handler into a struct with one numbered state for each step. When it runs, your event loop calls wait_poll on a paused call, and gets null or the result.">
+</picture>
 
 The line `const row = try await(session.find(id));` becomes three states. Here they are with shorter
 names, and without the checks for a stop:
