@@ -43,6 +43,23 @@ jobs:
         working-directory: examples/greet
         run: zig build test
 
+  instructions:
+    name: Instructions of a call
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Zig
+        run: tools/install_zig.sh "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+      - name: Install valgrind
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends valgrind
+      # bench/instructions.zon names this runner's valgrind. When a count moves, the log shows by
+      # how much.
+      - name: Hold each call to its instructions
+        run: zig build instructions
+
   proofs:
     name: Proofs
     runs-on: ubuntu-26.04

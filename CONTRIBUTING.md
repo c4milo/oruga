@@ -24,6 +24,7 @@ Each change passes this before a commit. Some changes need one more command:
 | --- | --- | --- |
 | The generator | `zig build test -Dseed=<n>` with a few numbers, for other random functions | |
 | The generator's output or the example | `zig build test` in `examples/greet/` | |
+| The code that the generator writes | `zig build instructions` on x86-64 Linux with valgrind. After a change that must move a count, `zig build instructions-rewrite` | |
 | `src/generator/lower.zig` or `proofs/` | The two commands below | Lean 4.34.0, from [elan](https://github.com/leanprover/elan) |
 
 These compare the Zig and the Lean `lower` on 185,928 functions:

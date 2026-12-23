@@ -5,6 +5,7 @@
 //!   `lake env lean --run Vectors.lean full`.
 const std = @import("std");
 const error_tests = @import("error_tests.zig");
+const instructions = @import("instructions.zig");
 
 pub const Options = struct {
     target: std.Build.ResolvedTarget,
@@ -45,6 +46,7 @@ pub fn add(b: *std.Build, options: Options) void {
     add_pair(b, test_step, .{ .name = "random", .source = write.addOutputFileArg("random.zig"), .calls = "steps", .calls_module = steps, .runtime = options.runtime, .program = options.program });
 
     error_tests.add(b, test_step, options.program);
+    instructions.add(b, options.program, test_step);
 }
 
 pub fn run_generator(b: *std.Build, program: *std.Build.Step.Compile, source: std.Build.LazyPath) std.Build.LazyPath {
