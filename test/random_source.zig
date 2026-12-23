@@ -359,7 +359,9 @@ pub fn main(init: std.process.Init) !void {
     try w.put("const s = @import(\"steps\");\nconst await = s.await;\n", .{});
     for (0..handlers_count) |n| {
         w.handler = @intCast(n);
-        try w.put("pub fn h{d}(c: *s.Ctx) s.Failure!u64 {{\nvar sum: u64 = 1;\nsum +%= try await(s.number(c, .body, 0));\n", .{n});
+        // The test's steps are types that Zig evaluates in the function that calls them, and a long
+        // function passes the limit of 1,000 branches.
+        try w.put("pub fn h{d}(c: *s.Ctx) s.Failure!u64 {{\n@setEvalBranchQuota(100_000);\nvar sum: u64 = 1;\nsum +%= try await(s.number(c, .body, 0));\n", .{n});
         for (0..statements_max) |_| try w.statement(0);
         try w.put("return sum;\n}}\n", .{});
     }
