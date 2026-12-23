@@ -1,4 +1,5 @@
-# The checks of each push to main and of each pull request.
+# The checks of each push to main and of each pull request. They run on Linux alone, because GitHub
+# rarely has a free macOS machine. On a Mac, a person runs `zig build test lint` by hand.
 name: CI
 
 on:
@@ -23,7 +24,6 @@ jobs:
         include:
           - { name: Linux x86-64, runner: ubuntu-26.04 }
           - { name: Linux arm64, runner: ubuntu-26.04-arm }
-          - { name: macOS arm64, runner: macos-26 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
