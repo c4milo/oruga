@@ -22,6 +22,19 @@ test "the other shapes do what their source does" {
     };
 }
 
+test "a return with no value ends the handler where its source ends" {
+    for (0..5) |kind| for (0..8) |fail| {
+        var a: db.Ctx = .{ .fail_at = @intCast(fail), .polls = 1 };
+        var b = a;
+        const want: anyerror!void = plain.returns(&a, @intCast(kind));
+        var frame = made.returns(&b, @intCast(kind));
+        const got: anyerror!void = while (true) if (frame.wait_poll()) |v| break v;
+        try std.testing.expectEqualStrings(a.out.items, b.out.items);
+        try std.testing.expectEqual(a.closed, b.closed);
+        try std.testing.expectEqual(want, got);
+    };
+}
+
 /// Runs the handler with a stop at poll `at`, and one more at the next poll when `twice`.
 fn stopped(c: *db.Ctx, at: u32, twice: bool) anyerror!u64 {
     var frame = made.shapes(c);

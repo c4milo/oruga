@@ -196,9 +196,9 @@ fn put_skip(x: *Text, skip: Skip) !void {
         .none => {},
         .text => |s| try x.write(s),
         .return_void => {
-            try x.write("{ _f.result = {}; continue :_sw ");
-            try x.exit(.{ .ret = false });
-            try x.write("; }");
+            // An expression, and not a block: a `;` can follow it.
+            try put_return(x);
+            try x.write("{})");
         },
         .exit => |e| {
             try x.write("continue :_sw ");
