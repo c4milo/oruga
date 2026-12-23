@@ -18,6 +18,7 @@ fn compare(source: anytype, machine: anytype, fail_at: u32, polls: u32) !void {
 test "the other shapes do what their source does" {
     for (0..80) |fail| for (0..3) |polls| {
         try compare(plain.shapes, made.shapes, @intCast(fail), @intCast(polls));
+        try compare(plain.captures, made.captures, @intCast(fail), @intCast(polls));
         try compare(plain.pointers, made.pointers, @intCast(fail), @intCast(polls));
     };
 }
