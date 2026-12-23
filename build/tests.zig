@@ -23,7 +23,7 @@ pub fn add(b: *std.Build, options: Options) void {
     add_test(b, test_step, b.createModule(.{ .root_source_file = b.path("src/generator/read_back.zig"), .target = options.target, .optimize = options.optimize }));
 
     const database = b.createModule(.{ .root_source_file = b.path("test/database.zig"), .target = options.target, .optimize = options.optimize });
-    for ([_][]const u8{ "report", "shapes" }) |name| add_pair(b, test_step, .{
+    for ([_][]const u8{ "report", "shapes", "order" }) |name| add_pair(b, test_step, .{
         .name = name,
         .source = b.path(b.fmt("test/{s}.zig", .{name})),
         .calls = "database",

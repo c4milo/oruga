@@ -57,13 +57,14 @@ fn check_machine(gpa: std.mem.Allocator, tree: *const Ast, decl: Node, m: Machin
     }
 }
 
-/// The cases of the switch with the label of a machine.
+/// The cases of the switch with the label of a machine. The nodes of a declaration follow it.
 fn find_switch(tree: *const Ast, decl: Node) ?[]const Node {
-    for (1..tree.nodes.len) |i| {
+    const last = tree.lastToken(decl);
+    for (@intFromEnum(decl) + 1..tree.nodes.len) |i| {
         const n: Node = @enumFromInt(i);
-        const full = tree.fullSwitch(n) orelse continue;
         const t = tree.firstToken(n);
-        if (t < tree.firstToken(decl) or t > tree.lastToken(decl)) continue;
+        if (t > last) return null;
+        const full = tree.fullSwitch(n) orelse continue;
         if (std.mem.eql(u8, tree.tokenSlice(t), label)) return full.ast.cases;
     }
     return null;
@@ -84,7 +85,7 @@ fn read_arm(gpa: std.mem.Allocator, tree: *const Ast, body: Node) Error!Arm {
     var t = tree.firstToken(body);
     while (t <= tree.lastToken(body)) : (t += 1) {
         const word = tree.tokenSlice(t);
-        if (tree.tokenTag(t) == .keyword_continue and std.mem.eql(u8, tree.tokenSlice(t + 2), label)) {
+        if (jumps_out(tree, t)) {
             // `continue :_sw 7`, or `continue :_sw _f.wait_finish(1, 2, value)`.
             if (number(tree, t + 3)) |to| try jumps.append(gpa, to);
         } else if (std.mem.eql(u8, word, "wait_finish")) {
@@ -98,6 +99,15 @@ fn read_arm(gpa: std.mem.Allocator, tree: *const Ast, body: Node) Error!Arm {
     }
     arm.jumps = distinct(jumps.items);
     return arm;
+}
+
+/// Whether `t` starts `continue :_sw`, or the `break :_b3 7` that ends `continue :_sw _b3: { ... }`.
+fn jumps_out(tree: *const Ast, t: Tok) bool {
+    return switch (tree.tokenTag(t)) {
+        .keyword_continue => std.mem.eql(u8, tree.tokenSlice(t + 2), label),
+        .keyword_break => std.mem.startsWith(u8, tree.tokenSlice(t + 2), "_b"),
+        else => false,
+    };
 }
 
 fn number(tree: *const Ast, t: Tok) ?u32 {

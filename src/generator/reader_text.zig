@@ -59,12 +59,16 @@ pub fn new_text(r: *Reader) Text {
 
 /// What one token changes to.
 const Edit = struct {
-    keyword: enum { keep, try_, return_ } = .keep,
+    keyword: enum { keep, try_, return_, break_ } = .keep,
+    /// What a `break` with a value leaves.
+    left: ?Left = null,
     skip: Skip = .none,
     /// The last token that `skip` replaces.
     until: Tok = 0,
     closers: std.ArrayList(Closer) = .empty,
 };
+
+const Left = struct { exit: Exit, dest: Local };
 
 const Skip = union(enum) { none, text: []const u8, return_void, exit: Exit };
 
@@ -72,7 +76,8 @@ const Skip = union(enum) { none, text: []const u8, return_void, exit: Exit };
 const Closer = struct {
     /// The token that opened it.
     start: Tok,
-    kind: enum { fail, unreach, paren },
+    kind: enum { fail, unreach, paren, leave },
+    left: ?Left = null,
 
     fn later(_: void, a: Closer, b: Closer) bool {
         return a.start > b.start;
@@ -107,8 +112,7 @@ pub fn copy(r: *Reader, x: *Text, first: Tok, last: Tok, mode: Mode) Error!void 
     const edits = try r.gpa.alloc(Edit, last - first + 1);
     @memset(edits, .{});
     var c: Copy = .{ .r = r, .x = x, .first = first, .last = last, .mode = mode, .edits = edits };
-    // Node 0 is the file.
-    for (1..r.tree.nodes.len) |i| {
+    for (r.nodes.first..r.nodes.end) |i| {
         const n: Node = @enumFromInt(i);
         if (r.inside(n, first, last)) try plan(&c, n);
     }
@@ -126,9 +130,7 @@ fn plan(c: *Copy, n: Node) Error!void {
             try c.close_after(n, .{ .start = first, .kind = if (c.mode == .code) .fail else .unreach });
         },
         .@"return" => try plan_return(c, n),
-        .@"break", .@"continue" => if (try loop_exit(c, n)) |e| {
-            c.replace(n, if (c.mode == .infer) .{ .text = "unreachable" } else .{ .exit = e });
-        },
+        .@"break", .@"continue" => try plan_jump(c, n),
         .fn_decl => return c.r.refuse(first, "a function inside a function that waits is not supported"),
         else => {},
     }
@@ -141,6 +143,26 @@ fn plan_return(c: *Copy, n: Node) Error!void {
     const first = c.r.tree.firstToken(n);
     c.at(first).keyword = .return_;
     try c.close_after(n, .{ .start = first, .kind = .paren });
+}
+
+fn plan_jump(c: *Copy, n: Node) Error!void {
+    const e = try loop_exit(c, n) orelse return;
+    if (c.mode == .infer) return c.replace(n, .{ .text = try never(c, n) });
+    const label, const value = c.r.tree.nodeData(n).opt_token_and_opt_node;
+    if (value == .none) return c.replace(n, .{ .exit = e });
+    const first = c.r.tree.firstToken(n);
+    const loops = c.r.loops.items;
+    const left: Left = .{ .exit = e, .dest = loops[loops.len - 1 - e.brk].dest orelse
+        return c.r.refuse(first, "nothing takes the value of this break") };
+    const edit = c.at(first);
+    edit.keyword = .break_;
+    edit.left = left;
+    // `break :label value`: the label and its colon go too.
+    if (label != .none) {
+        edit.skip = .{ .text = "" };
+        edit.until = first + 2;
+    }
+    try c.close_after(n, .{ .start = first, .kind = .leave, .left = left });
 }
 
 /// What stands for a return where only the type counts. Zig refuses a capture or a local that
@@ -191,6 +213,10 @@ fn plan_hoists(c: *Copy) void {
     for (c.r.hoists.items) |h| {
         if (h.first < c.first or h.last > c.last) continue;
         const edit = c.at(h.first);
+        // An expression that holds this one took its place.
+        if (edit.skip != .none and edit.until > h.last) continue;
+        // A `try` or a `return` that starts the expression went with it.
+        edit.keyword = .keep;
         edit.skip = .{ .text = h.result };
         edit.until = h.last;
     }
@@ -203,6 +229,7 @@ fn put(c: *Copy, t: Tok) Error!Tok {
     switch (edit.keyword) {
         .try_ => try c.x.write("("),
         .return_ => try put_return(c.x),
+        .break_ => try c.x.write(try c.r.fmt("continue :_sw _b{d}: {{ _f.{s} = ", .{ t, edit.left.?.dest.field })),
         .keep => {},
     }
     if (edit.skip != .none)
@@ -214,7 +241,7 @@ fn put(c: *Copy, t: Tok) Error!Tok {
     if (takes_line and (closers.len > 0 or end == c.last)) try c.x.write("\n");
     std.mem.sort(Closer, closers, {}, Closer.later);
     // A replaced text took the closers of what it held.
-    for (closers) |closer| if (edit.skip == .none or closer.start < t) try close(c.r, c.x, closer);
+    for (closers) |closer| if (edit.skip == .none or edit.keyword == .break_ or closer.start < t) try close(c.r, c.x, closer);
     if (end < c.last) try source_lines.put_gap(c.r, &c.x.out, end);
     return end;
 }
@@ -254,6 +281,11 @@ fn put_return(x: *Text) !void {
 fn close(r: *Reader, x: *Text, closer: Closer) !void {
     switch (closer.kind) {
         .paren => try x.write(")"),
+        .leave => {
+            try x.write(try r.fmt("; break :_b{d} ", .{closer.start}));
+            try x.exit(closer.left.?.exit);
+            try x.write("; }");
+        },
         .unreach => try x.write(" catch unreachable)"),
         .fail => {
             r.serial += 1;
@@ -288,12 +320,11 @@ fn loop_exit(c: *Copy, n: Node) Error!?Exit {
     const tree = c.r.tree;
     const data = tree.nodeData(n).opt_token_and_opt_node;
     const label: ?[]const u8 = if (data[0].unwrap()) |t| tree.tokenSlice(t) else null;
-    for (1..tree.nodes.len) |i| {
+    for (c.r.nodes.first..c.r.nodes.end) |i| {
         const m: Node = @enumFromInt(i);
         if (c.r.inside(m, c.first, c.last) and catches(tree, m, n, label)) return null;
     }
     const first = tree.firstToken(n);
-    if (data[1] != .none) return c.r.refuse(first, "a value cannot leave a loop that waits: assign it, then break");
     const depth = loop_depth(c.r, label) orelse return c.r.refuse(first, "no loop to leave here");
     return if (tree.nodeTag(n) == .@"break") .{ .brk = depth } else .{ .cont = depth };
 }
@@ -326,8 +357,9 @@ fn has_label(tree: *const Ast, m: Node, label: []const u8) bool {
 fn loop_depth(r: *Reader, label: ?[]const u8) ?u32 {
     const loops = r.loops.items;
     for (0..loops.len) |depth| {
-        const wanted = label orelse return @intCast(depth);
-        const own = loops[loops.len - 1 - depth].label orelse continue;
+        const loop = loops[loops.len - 1 - depth];
+        const wanted = label orelse if (loop.is_loop) return @intCast(depth) else continue;
+        const own = loop.label orelse continue;
         if (std.mem.eql(u8, own, wanted)) return @intCast(depth);
     }
     return null;
@@ -350,7 +382,8 @@ pub fn typed(r: *Reader, comptime shape: []const u8, n: Node) Error![]const u8 {
     try out.write("@TypeOf(_b: {");
     for (x.used.items) |u| {
         try out.write(try r.fmt(" {s} {s} = _s.value(_T_{s});", .{ if (u.is_var) "var" else "const", u.name, u.field }));
-        if (u.is_var) try out.write(try r.fmt(" _ = &{s};", .{u.name}));
+        // A return can be all that uses it, and a return is not in the copy.
+        try out.write(try r.fmt(" _ = &{s};", .{u.name}));
     }
     try out.write(try r.fmt(" break :_b " ++ shape ++ "; }}){s}\n    ", .{ x.out.items, try r.mark(r.tree.lastToken(n)) }));
     return out.out.items;

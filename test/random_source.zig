@@ -8,6 +8,7 @@ const level_size = 20;
 const handlers_count = levels_count * level_size;
 const depth_max = 3;
 const statements_max = 3;
+const expression_depth_max = 3;
 
 const Place = enum { body, cleanup };
 
@@ -48,22 +49,141 @@ const Writer = struct {
         try w.put("await(s.number(c, .{t}, {d}))", .{ w.place, w.id() });
     }
 
+    /// The number that a wait gives. A deferred statement cannot fail.
+    fn waited(w: *Writer) Error!void {
+        try w.put("(", .{});
+        if (w.place == .body) try w.put("try ", .{});
+        try w.number();
+        if (w.place == .cleanup) try w.put(" catch 7", .{});
+        try w.put(")", .{});
+    }
+
+    /// An expression with waits in any of its parts.
+    fn expression(w: *Writer, depth: u32) Error!void {
+        const simple = [_]*const fn (*Writer, u32) Error!void{ literal, picked, waited_part, waited_part };
+        const nested = [_]*const fn (*Writer, u32) Error!void{ operation, called, listed, chosen, matched, labeled, found };
+        const deep = depth < expression_depth_max and !w.chance(3);
+        const choices: []const *const fn (*Writer, u32) Error!void = if (deep) &nested else &simple;
+        try choices[w.random.uintLessThan(usize, choices.len)](w, depth);
+    }
+
+    /// A number that the compiler does not know: it would leave out what a choice does not run.
+    fn literal(w: *Writer, _: u32) Error!void {
+        try w.put("s.same({d})", .{w.random.uintLessThan(u32, 9)});
+    }
+
+    fn picked(w: *Writer, _: u32) Error!void {
+        try w.put("{s}", .{if (w.chance(2)) "c.pick(9)" else "sum"});
+    }
+
+    fn waited_part(w: *Writer, _: u32) Error!void {
+        try w.waited();
+    }
+
+    fn operation(w: *Writer, depth: u32) Error!void {
+        try w.put("(", .{});
+        try w.expression(depth + 1);
+        try w.put(" {s} ", .{([_][]const u8{ "+%", "*%", "^" })[w.random.uintLessThan(usize, 3)]});
+        try w.expression(depth + 1);
+        try w.put(")", .{});
+    }
+
+    fn called(w: *Writer, depth: u32) Error!void {
+        try w.put("s.join(c, .{{", .{});
+        for (0..3) |_| {
+            try w.put(" ", .{});
+            try w.expression(depth + 1);
+            try w.put(",", .{});
+        }
+        try w.put(" }})", .{});
+    }
+
+    /// A list that the wait reads when it ends.
+    fn listed(w: *Writer, depth: u32) Error!void {
+        try w.put("({s}await(s.sum(c, .{t}, {d}, &.{{ ", .{ if (w.place == .body) "try " else "", w.place, w.id() });
+        try w.expression(depth + 1);
+        try w.put(", ", .{});
+        try w.expression(depth + 1);
+        try w.put(" }})){s})", .{if (w.place == .cleanup) " catch 8" else ""});
+    }
+
+    fn chosen(w: *Writer, depth: u32) Error!void {
+        const conditions = [_][]const u8{ "c.flip()", "c.flip() and ", "c.flip() or " };
+        const n = w.random.uintLessThan(usize, conditions.len);
+        try w.put("(if ({s}", .{conditions[n]});
+        if (n > 0) {
+            try w.expression(depth + 1);
+            try w.put(" % 2 == 0", .{});
+        }
+        try w.put(") ", .{});
+        try w.expression(depth + 1);
+        try w.put(" else ", .{});
+        try w.expression(depth + 1);
+        try w.put(")", .{});
+    }
+
+    fn matched(w: *Writer, depth: u32) Error!void {
+        const v = w.id();
+        try w.put("switch (", .{});
+        try w.expression(depth + 1);
+        try w.put(" % 3) {{ 0 => ", .{});
+        try w.expression(depth + 1);
+        try w.put(", else => |k{d}| k{d} +% ", .{ v, v });
+        try w.expression(depth + 1);
+        try w.put(" }}", .{});
+    }
+
+    fn labeled(w: *Writer, depth: u32) Error!void {
+        const n = w.id();
+        try w.put("b{d}: {{\nc.log({d});\nif (c.flip()) break :b{d} ", .{ n, n, n });
+        try w.expression(depth + 1);
+        try w.put(";\nbreak :b{d} ", .{n});
+        try w.expression(depth + 1);
+        try w.put(";\n}}", .{});
+    }
+
+    fn found(w: *Writer, depth: u32) Error!void {
+        const v = w.id();
+        try w.put("(for (\"pq\") |a{d}| {{\nc.log(a{d});\nif (c.flip()) break ", .{ v, v });
+        try w.expression(depth + 1);
+        try w.put(";\n}} else ", .{});
+        try w.expression(depth + 1);
+        try w.put(")", .{});
+    }
+
+    fn computed(w: *Writer, _: u32) Error!void {
+        const v = w.id();
+        switch (w.random.uintLessThan(u32, 4)) {
+            0 => try w.put("sum +%= ", .{}),
+            1 => try w.put("c.totals[c.pick(3)] +%= ", .{}),
+            2 => try w.put("c.totals[c.pick(3)] = ", .{}),
+            else => {
+                try w.put("const v{d}: u64 = ", .{v});
+                try w.expression(0);
+                return w.put(";\nc.log(v{d});\n", .{v});
+            },
+        }
+        try w.expression(0);
+        try w.put(";\n", .{});
+    }
+
     fn block(w: *Writer, depth: u32) Error!void {
         for (0..w.random.uintLessThan(u32, statements_max + 1)) |_| try w.statement(depth);
     }
 
+    /// The cast is for Zig 0.16, which refuses `return e` after an `errdefer` with a capture.
     /// A stop does not run a `catch` or an `else` of the source, so the plain reading leaves here.
     fn caught(w: *Writer, depth: u32) Error!void {
         const e = w.id();
         try w.put("|e{d}| {{", .{e});
-        if (w.place == .body) try w.put(" if (e{d} == error.Stopped) return e{d};", .{ e, e });
+        if (w.place == .body) try w.put(" if (e{d} == error.Stopped) return @as(s.Failure!u64, e{d});", .{ e, e });
         try w.put(" c.log(e{d});\n", .{e});
         try w.block(depth + 1);
         try w.put("}}\n", .{});
     }
 
     fn statement(w: *Writer, depth: u32) Error!void {
-        const simple = [_]*const fn (*Writer, u32) Error!void{ log, local, tried, jump };
+        const simple = [_]*const fn (*Writer, u32) Error!void{ log, local, tried, jump, computed, computed };
         const nested = [_]*const fn (*Writer, u32) Error!void{
             handled, choice, waited_choice, unwrapped, while_loop, waited_loop, for_loop, switched, deferred, scope,
         };
@@ -163,7 +283,14 @@ const Writer = struct {
         const body = w.out.items;
         w.out = before;
         if (is_named) try w.put("l{d}: ", .{n});
-        try w.put("{s} {{\n{s}{s}}}\n", .{ head, first, body });
+        try w.put("{s} {{\n{s}{s}}}", .{ head, first, body });
+        if (w.chance(3)) {
+            // A jump here leaves an outer loop.
+            try w.put(" else {{\n", .{});
+            try w.block(depth + 1);
+            try w.put("}}", .{});
+        }
+        try w.put("\n", .{});
     }
 
     fn while_loop(w: *Writer, depth: u32) Error!void {
@@ -205,7 +332,12 @@ const Writer = struct {
         const loops = w.loops;
         w.loops = .empty;
         w.place = .cleanup;
-        try w.put("{s} {{\n", .{if (w.chance(2)) "defer" else "errdefer"});
+        const e = w.id();
+        switch (w.random.uintLessThan(u32, 4)) {
+            0, 1 => try w.put("defer {{\n", .{}),
+            2 => try w.put("errdefer {{\n", .{}),
+            else => try w.put("errdefer |e{d}| {{\nc.log(e{d});\n", .{ e, e }),
+        }
         try w.block(depth + 1);
         try w.put("}}\n", .{});
         w.place = .body;

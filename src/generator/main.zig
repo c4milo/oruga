@@ -175,10 +175,41 @@ const Output = struct {
     refused: bool = false,
 };
 
+/// The first token of each wait of a file, in order.
+fn find_waits(gpa: std.mem.Allocator, tree: *const Ast) ![]const Ast.TokenIndex {
+    var tokens: std.ArrayList(Ast.TokenIndex) = .empty;
+    for (1..tree.nodes.len) |i| {
+        const n: Ast.Node.Index = @enumFromInt(i);
+        if (reader.is_wait_of(tree, n)) try tokens.append(gpa, tree.firstToken(n));
+    }
+    std.mem.sort(Ast.TokenIndex, tokens.items, {}, std.sort.asc(Ast.TokenIndex));
+    return tokens.items;
+}
+
+/// The node after the last one of the function `n`.
+fn end_of(tree: *const Ast, n: Ast.Node.Index) u32 {
+    const first = tree.firstToken(n);
+    const last = tree.lastToken(n);
+    var end: u32 = @intFromEnum(n) + 1;
+    while (end < tree.nodes.len) : (end += 1) {
+        const t = tree.firstToken(@enumFromInt(end));
+        if (t < first or t > last) break;
+    }
+    return end;
+}
+
 /// Rewrites each function that waits, and copies the rest.
 fn rewrite(gpa: std.mem.Allocator, tree: *const Ast, path: []const u8) !Output {
     var o: Output = .{};
-    var rest: reader.Reader = .{ .gpa = gpa, .tree = tree, .path = path };
+    const waits = try find_waits(gpa, tree);
+    var rest: reader.Reader = .{
+        .gpa = gpa,
+        .tree = tree,
+        .path = path,
+        .wait_tokens = waits,
+        .line_ends = try source_lines.find_ends(gpa, tree.source),
+        .nodes = .{ .first = 0, .end = 0 },
+    };
     try o.text.appendSlice(gpa, "// Generated. Do not edit. A comment at the end of a line names its line in the source.\n");
     try o.text.appendSlice(gpa, tree.source[0..tree.tokenStart(0)]);
     var at: Ast.TokenIndex = 0;
@@ -186,8 +217,9 @@ fn rewrite(gpa: std.mem.Allocator, tree: *const Ast, path: []const u8) !Output {
         const n: Ast.Node.Index = @enumFromInt(i);
         if (tree.nodeTag(n) != .fn_decl) continue;
         const proto_node, const body = tree.nodeData(n).node_and_node;
-        var r: reader.Reader = .{ .gpa = gpa, .tree = tree, .path = path };
-        if (r.count_waits(tree.firstToken(body), tree.lastToken(body)) == 0) continue;
+        if (!rest.has_wait(body)) continue;
+        var r = rest;
+        r.nodes = .{ .first = @intCast(i), .end = end_of(tree, n) };
         var buffer: [1]Ast.Node.Index = undefined;
         const proto = tree.fullFnProto(&buffer, proto_node).?;
         try source_lines.put_tokens(&rest, &o.text, at, proto.firstToken());

@@ -9,25 +9,37 @@ const Reader = reader.Reader;
 const Error = reader.Error;
 const Local = reader.Local;
 
-pub fn while_(r: *Reader, n: Node, w: Ast.full.While) Error!*const Stmt {
-    if (w.ast.else_expr != .none or w.inline_token != null)
-        return r.refuse(r.tree.firstToken(n), "a loop that waits cannot be inline or have an else");
+pub fn while_(r: *Reader, n: Node, w: Ast.full.While, dest: ?Local) Error!*const Stmt {
+    if (w.inline_token != null) return r.refuse(r.tree.firstToken(n), "an inline loop cannot wait");
     const depth = r.locals.items.len;
     defer r.locals.shrinkRetainingCapacity(depth);
-    try r.enter(w.label_token);
-    defer _ = r.loops.pop();
-    const post = if (w.ast.cont_expr.unwrap()) |c| try r.body_of(c) else try r.make(.skip);
-    const before = try r.hoist(w.ast.cond_expr);
+    const before = try r.prepare(w.ast.cond_expr, .{});
+    const flag = try r.declare("more", false, "bool");
     var x = r.new_text();
     try x.write("if (");
     try r.copy_node(&x, w.ast.cond_expr);
-    const store = try r.capture(w.payload_token, "if ({s}) |_v| _v else unreachable", w.ast.cond_expr, false);
-    try x.write(try r.fmt(") {s}{{ {s}}} else continue :_sw ", .{ store.bar, store.text }));
-    try x.exit(.{ .brk = 0 });
-    try x.write(";");
-    const test_ = try r.act(&x, false);
-    const body = try r.seq(before, try r.seq(test_, try r.body_of(w.ast.then_expr)));
-    return r.make(.{ .loop = .{ .body = body, .post = post } });
+    const store = try r.capture(w.payload_token, "if ({s}) |_v| _v else unreachable", w.ast.cond_expr, w.error_token != null);
+    try x.write(try r.fmt(") {s}{{ {s}_f.{s} = true; }} else ", .{ store.bar, store.text, flag.field }));
+    // The step after a pass can use what the condition gave.
+    const post = if (w.ast.cont_expr.unwrap()) |c| try r.body_of(c) else try r.make(.skip);
+    try r.enter(w.label_token, dest, true);
+    const body = try r.body_of(w.ast.then_expr);
+    _ = r.loops.pop();
+
+    r.locals.shrinkRetainingCapacity(depth);
+    const other = try r.error_capture(w.error_token, w.ast.cond_expr);
+    try x.write(try r.fmt("{s}{{ {s}_f.{s} = false; }}", .{ other.bar, other.text, flag.field }));
+    const last = try at_end(r, w.ast.else_expr.unwrap(), dest);
+    const pass = try r.seq(before, try r.seq(try r.act(&x, false), try r.choose(flag, body, last)));
+    return r.make(.{ .loop = .{ .body = pass, .post = post } });
+}
+
+/// What runs when the condition of a loop ends it: the `else`, whose jumps leave outer loops.
+fn at_end(r: *Reader, else_expr: ?Node, dest: ?Local) Error!*const Stmt {
+    const n = else_expr orelse return r.leave();
+    try r.enter(null, null, false);
+    defer _ = r.loops.pop();
+    return r.seq(try r.into(n, dest), try r.leave());
 }
 
 /// One `for` as it is read.
@@ -35,7 +47,7 @@ const For = struct {
     r: *Reader,
     index: Local,
     /// Runs once: the index and each input.
-    start: reader.Text,
+    start: *const Stmt,
     /// Runs in each pass: the captures.
     take: reader.Text,
     length: ?[]const u8 = null,
@@ -43,9 +55,7 @@ const For = struct {
 
     fn keep(f: *For, name: []const u8, ty: []const u8, value: Node) Error!Local {
         const kept = try f.r.declare(name, false, ty);
-        try f.start.write(try f.r.fmt(" _f.{s} = ", .{kept.field}));
-        try f.r.copy_node(&f.start, value);
-        try f.start.write(";");
+        f.start = try f.r.seq(f.start, try f.r.into(value, kept));
         return kept;
     }
 
@@ -56,14 +66,15 @@ const For = struct {
     }
 };
 
-pub fn for_(r: *Reader, n: Node, f: Ast.full.For) Error!*const Stmt {
+pub fn for_(r: *Reader, n: Node, f: Ast.full.For, dest: ?Local) Error!*const Stmt {
     const first = r.tree.firstToken(n);
-    if (f.ast.else_expr != .none or f.inline_token != null)
-        return r.refuse(first, "a loop that waits cannot be inline or have an else");
+    if (f.inline_token != null) return r.refuse(first, "an inline loop cannot wait");
     const depth = r.locals.items.len;
     defer r.locals.shrinkRetainingCapacity(depth);
-    var loop: For = .{ .r = r, .index = try r.declare("index", true, "usize"), .start = r.new_text(), .take = r.new_text() };
-    try loop.start.write(try r.fmt("_f.{s} = 0;", .{loop.index.field}));
+    const index = try r.declare("index", true, "usize");
+    var zero = r.new_text();
+    try zero.write(try r.fmt("_f.{s} = 0;", .{index.field}));
+    var loop: For = .{ .r = r, .index = index, .start = try r.act(&zero, false), .take = r.new_text() };
     var t = f.payload_token;
     for (f.ast.inputs) |input| {
         const by_pointer = r.tree.tokenTag(t) == .asterisk;
@@ -77,19 +88,19 @@ pub fn for_(r: *Reader, n: Node, f: Ast.full.For) Error!*const Stmt {
             try read_items(&loop, input, name, by_pointer);
     }
     const length = loop.length orelse return r.refuse(first, "a for loop needs an end");
+    // Reads the `else` first, because it cannot use the captures.
+    const last = try at_end(r, f.ast.else_expr.unwrap(), dest);
     try r.locals.appendSlice(r.gpa, loop.captures.items);
+    const more = try r.declare("more", false, "bool");
     var next = r.new_text();
-    try next.write(try r.fmt("if (_f.{s} >= {s}) continue :_sw ", .{ loop.index.field, length }));
-    try next.exit(.{ .brk = 0 });
-    try next.write(";");
-    try next.write(loop.take.out.items);
-    const begin = try r.act(&loop.start, false);
-    try r.enter(f.label_token);
-    defer _ = r.loops.pop();
-    const body = try r.seq(try r.act(&next, false), try r.body_of(f.ast.then_expr));
+    try next.write(try r.fmt("_f.{s} = _f.{s} < {s};", .{ more.field, index.field, length }));
+    try r.enter(f.label_token, dest, true);
+    const body = try r.seq(try r.act(&loop.take, false), try r.body_of(f.ast.then_expr));
+    _ = r.loops.pop();
     var step = r.new_text();
-    try step.write(try r.fmt("_f.{s} += 1;", .{loop.index.field}));
-    return r.seq(begin, try r.make(.{ .loop = .{ .body = body, .post = try r.act(&step, false) } }));
+    try step.write(try r.fmt("_f.{s} += 1;", .{index.field}));
+    const pass = try r.seq(try r.act(&next, false), try r.choose(more, body, last));
+    return r.seq(loop.start, try r.make(.{ .loop = .{ .body = pass, .post = try r.act(&step, false) } }));
 }
 
 /// `a..` or `a..b`.

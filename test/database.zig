@@ -19,6 +19,10 @@ pub const Ctx = struct {
     pub fn log(c: *Ctx, what: anytype) void {
         c.print("log {any};", .{what});
     }
+    /// A method that takes a list, as `sum` does.
+    pub fn sum(c: *Ctx, items: []const u64) Sum {
+        return .{ .items = items, .op = number(c, 0) };
+    }
     pub fn print(c: *Ctx, comptime f: []const u8, args: anytype) void {
         c.out.print(std.heap.page_allocator, f, args) catch unreachable;
     }
@@ -86,4 +90,41 @@ pub fn next_page(c: *Ctx, user: u32, page: u32) Op([]const Row) {
     c.print("page {d} {d};", .{ user, page });
     for (&c.rows, 0..) |*r, i| r.amount = 10 + i * 100 + page;
     return .{ .c = c, .name = "rows", .value = if (page < 5) c.rows[0..4] else c.rows[0..0] };
+}
+pub fn number(c: *Ctx, n: u64) Op(u64) {
+    c.print("number {d};", .{n});
+    return .{ .c = c, .name = "number", .value = n };
+}
+/// Changes the number before it answers.
+pub fn bump(c: *Ctx, n: *u64) Op(u64) {
+    n.* += 100;
+    return .{ .c = c, .name = "bump", .value = n.* };
+}
+pub fn list(c: *Ctx) Op([]const u64) {
+    return .{ .c = c, .name = "list", .value = &.{ 3, 1, 2 } };
+}
+
+/// Reads its list only when it answers, as a query that a loop sends later does.
+pub const Sum = struct {
+    items: []const u64,
+    more: []const u64 = &.{},
+    op: Op(u64),
+    pub const WaitResult = Failure!u64;
+    pub fn wait_poll(s: *Sum) ?WaitResult {
+        const answer = s.op.wait_poll() orelse return null;
+        var total = answer catch |err| return err;
+        for (s.items) |n| total = total *% 3 +% n;
+        for (s.more) |n| total +%= n;
+        return total % 1000;
+    }
+    pub fn wait_stop(s: *Sum) void {
+        s.op.wait_stop();
+    }
+};
+pub fn sum(c: *Ctx, items: []const u64) Sum {
+    return c.sum(items);
+}
+pub const Query = struct { items: []const u64, more: []const u64 };
+pub fn query(c: *Ctx, q: Query) Sum {
+    return .{ .items = q.items, .more = q.more, .op = number(c, q.items.len) };
 }

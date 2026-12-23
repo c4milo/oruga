@@ -22,6 +22,7 @@ pub const Ctx = struct {
     fuel: u32 = fuel_max,
     pending: u32 = 0,
     running: u32 = 0,
+    totals: [3]u64 = @splat(0),
     // The plain reading alone uses these two.
     is_stopped: bool = false,
     shields: u32 = 0,
@@ -92,6 +93,45 @@ pub fn Step(comptime T: type) type {
             return run_step(s);
         }
     };
+}
+
+/// A step that reads its list only when it ends.
+const Sum = struct {
+    items: []const u64,
+    step: Step(u64),
+    c: *Ctx,
+    place: Place,
+
+    pub const WaitResult = Failure!u64;
+
+    pub fn wait_poll(s: *Sum) ?WaitResult {
+        const answer = s.step.wait_poll() orelse return null;
+        var total = answer catch |err| return err;
+        for (s.items) |n| total = total *% 3 +% n;
+        return total;
+    }
+
+    pub fn wait_stop(s: *Sum) void {
+        s.step.wait_stop();
+    }
+
+    fn run(s: *Sum) WaitResult {
+        return run_step(s);
+    }
+};
+
+pub fn sum(c: *Ctx, place: Place, id: u32, items: []const u64) Sum {
+    return .{ .items = items, .step = number(c, place, id), .c = c, .place = place };
+}
+
+pub fn same(n: u64) u64 {
+    return n;
+}
+
+/// Logs three numbers and gives one.
+pub fn join(c: *Ctx, numbers: [3]u64) u64 {
+    c.log(numbers);
+    return numbers[0] +% numbers[1] *% 5 +% numbers[2] *% 7;
 }
 
 /// Polls a step to its end, with the stop where it comes.

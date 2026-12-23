@@ -8,6 +8,12 @@ const seeds_count = 40;
 /// Past the last poll of most runs, so that some runs have no stop.
 const stops_count = 24;
 
+/// Overwrites the stack that a poll used, so that a pointer into it reads garbage.
+noinline fn spoil_stack() void {
+    var bytes: [1024]u8 = undefined;
+    for (&bytes) |*b| @as(*volatile u8, b).* = 0xEE;
+}
+
 fn machine(comptime handler: anytype, c: *steps.Ctx) steps.Failure!u64 {
     var frame = handler(c);
     var is_stopped = false;
@@ -17,6 +23,7 @@ fn machine(comptime handler: anytype, c: *steps.Ctx) steps.Failure!u64 {
             is_stopped = true;
         }
         if (frame.wait_poll()) |v| return v;
+        spoil_stack();
     }
 }
 
@@ -28,6 +35,7 @@ fn compare(comptime n: usize, start: steps.Ctx) !void {
     errdefer std.debug.print("handler h{d}, seed {d}, polls {d}, stop {d}\n", .{ n, start.seed, start.polls, start.stop_at });
     try std.testing.expectEqualStrings(a.out.items, b.out.items);
     try std.testing.expectEqual(want, got);
+    try std.testing.expectEqual(a.totals, b.totals);
     try std.testing.expectEqual(0, b.running);
 }
 

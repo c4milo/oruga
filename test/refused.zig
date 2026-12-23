@@ -25,41 +25,9 @@ fn case_pointer() !void {
         .a => |*x| try await(x.op()),
     }
 }
-fn loop_else() !void {
-    while (more()) try await(op) else done();
-}
-fn for_else() !void {
-    for (list) |x| try await(x) else done();
-}
-fn two_waits() !void {
-    use(try await(a), try await(b));
-}
-fn place() !void {
-    list[next()] = try await(op);
-}
-fn total() !void {
-    ctx.total += try await(op);
-}
-fn not_first() !void {
-    use(next(), try await(op));
-}
-fn capture_error() !void {
-    errdefer |e| log(e);
-    try await(op);
-}
-fn labelled() !void {
-    done: {
-        try await(op);
-        break :done;
-    }
-}
 fn comptime_local() !void {
     comptime var n = 0;
     try await(op(n));
-}
-fn after_catch() !void {
-    const x = first() catch try await(op);
-    use(x);
 }
 fn inner_function() !void {
     const S = struct {
@@ -78,4 +46,29 @@ fn leaves_defer() !void {
             break;
         }
     }
+}
+fn several_names() !void {
+    const a, const b = try await(op);
+    use(a, b);
+}
+fn switch_label() !void {
+    again: switch (kind) {
+        .a => try await(op),
+        else => continue :again .a,
+    }
+}
+fn inline_while() !void {
+    inline while (more()) try await(op);
+}
+fn inline_for() !void {
+    inline for (list) |x| try await(x);
+}
+fn assembly() !void {
+    use(asm (""
+        : [r] "={rax}" (-> u32),
+        : [q] "{rbx}" (try await(op)),
+    ));
+}
+fn no_type(id: u32) !void {
+    try await(op(@ptrCast(&.{id})));
 }

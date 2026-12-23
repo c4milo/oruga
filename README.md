@@ -121,6 +121,13 @@ const await = @import("oruga").await;
 The function must be able to return an error, as `!T` says, because your program can stop it early with
 `error.Stopped`. Oruga leaves a function with no `await` as you wrote it.
 
+An `await` can be anywhere in a statement. What runs before it still runs first, and Oruga keeps the
+values for after the wait:
+
+```zig
+const total = price(id) + try await(db.count(id)) * try await(db.rate(id));
+```
+
 One such function can wait for another: `try await(greet(db, id))`.
 
 ## Run it
@@ -205,9 +212,9 @@ The line `const row = try await(session.find(id));` becomes three states, in one
 Oruga refuses what it cannot translate, and the message says what to write in its place. Today it
 refuses:
 
-- two `await` calls in one statement, or an `await` that is not what runs first in its statement;
-- `errdefer` with a capture;
-- an `await` inside a block with a label, or inside a loop with `else`;
+- an `await` inside an `inline` loop, or inside a `switch` with a label;
+- a capture by pointer, as in `if (x) |*y|`, around an `await`;
+- several names at once, as in `const a, const b = f();`;
 - a parameter that is `anytype` or `comptime`.
 
 Two more limits:

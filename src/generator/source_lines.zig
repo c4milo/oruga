@@ -11,8 +11,19 @@ const Out = std.ArrayList(u8);
 
 /// The comment for the line that holds the end of token `t`.
 pub fn mark(r: *Reader, t: Tok) ![]const u8 {
-    const line = std.mem.count(u8, r.tree.source[0..r.tree.tokenStart(t)], "\n") + 1;
+    const line = std.sort.lowerBound(u32, r.line_ends, r.tree.tokenStart(t), order) + 1;
     return r.fmt(" // {s}:{d}", .{ r.path, line });
+}
+
+fn order(wanted: u32, at: u32) std.math.Order {
+    return std.math.order(wanted, at);
+}
+
+/// Where each line of a file ends.
+pub fn find_ends(gpa: std.mem.Allocator, source: []const u8) ![]const u32 {
+    var ends: std.ArrayList(u32) = .empty;
+    for (source, 0..) |byte, i| if (byte == '\n') try ends.append(gpa, @intCast(i));
+    return ends.items;
 }
 
 /// Whether the text of a token goes on to the end of its line, so that a comment after it
