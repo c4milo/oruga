@@ -87,7 +87,7 @@ A tick is one turn of the loop. No call holds the thread while it waits, so the 
 Add Oruga to your `build.zig.zon`:
 
 ```sh
-zig fetch --save git+https://github.com/c4milo/oruga#v0.2.0
+zig fetch --save git+https://github.com/c4milo/oruga#v0.2.1
 ```
 
 Put the functions that use `await` in a file of their own, such as `src/greet.zig`. In `build.zig`, give
