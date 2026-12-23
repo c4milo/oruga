@@ -1,11 +1,12 @@
-# oruga
+# Oruga
 
 [![CI](https://github.com/c4milo/oruga/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/c4milo/oruga/actions/workflows/ci.yml?query=branch%3Amain)
+[![Release](https://img.shields.io/github/v/release/c4milo/oruga)](https://github.com/c4milo/oruga/releases/latest)
 [![Zig 0.16.0](https://img.shields.io/badge/zig-0.16.0-f7a41d.svg)](https://ziglang.org/download/)
 [![Proofs: Lean 4](https://img.shields.io/badge/proofs-Lean%204-5c4ee5.svg)](#how-it-is-checked)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
-oruga lets a Zig function wait for something, such as a database, without holding up its thread. You
+Oruga lets a Zig function wait for something, such as a database, without holding up its thread. You
 write a normal function and mark each wait with `await`:
 
 ```zig
@@ -21,7 +22,7 @@ At each `await`, the function saves its place and gives the thread back. When th
 goes on from that place. In between, the same thread does other work.
 
 > [!WARNING]
-> oruga is a prototype. It has no release, and each name can change. Pin a commit.
+> 0.1.0 is the first release, and it is a prototype. Until 1.0, a minor version can change each name.
 
 The name is Spanish for a caterpillar, which moves one segment at a time.
 
@@ -36,20 +37,20 @@ few milliseconds. There are two common ways to write that wait:
   answer arrives. This handles many requests at a low cost. But a function cannot stop in the middle, so
   you cut it into pieces by hand and keep its variables yourself.
 
-oruga is for the second way. You write the whole function, and oruga cuts it into pieces when your
+Oruga is for the second way. You write the whole function, and Oruga cuts it into pieces when your
 program builds.
 
-## Why oruga
+## Why Oruga
 
 - **Your code reads from top to bottom.** `try`, `defer`, `errdefer`, loops and `switch` work as usual,
   also when there is an `await` inside.
 - **A call that waits is small.** It is a struct with the variables that it needs later. It holds no
-  thread, and oruga allocates no memory for it.
-- **It works with any event loop.** oruga opens no socket and starts no thread. Your loop decides when a
+  thread, and Oruga allocates no memory for it.
+- **It works with any event loop.** Oruga opens no socket and starts no thread. Your loop decides when a
   function goes on.
 - **The way it cuts a function is proved.** Lean, a proof checker, confirms that the pieces do the same
   as the function. [How it is checked](#how-it-is-checked) says what the proofs leave out.
-- **You can read the result.** oruga writes plain Zig.
+- **You can read the result.** Oruga writes plain Zig.
 
 ## Try it
 
@@ -83,14 +84,14 @@ A tick is one turn of the loop. No call holds the thread while it waits, so the 
 
 ## Install
 
-Add oruga to your `build.zig.zon`:
+Add Oruga to your `build.zig.zon`:
 
 ```sh
-zig fetch --save git+https://github.com/c4milo/oruga
+zig fetch --save git+https://github.com/c4milo/oruga#v0.1.0
 ```
 
 Put the functions that use `await` in a file of their own, such as `src/greet.zig`. In `build.zig`, give
-that file to oruga, and make a module of the file that it writes. `b` and `exe` are the names that
+that file to Oruga, and make a module of the file that it writes. `b` and `exe` are the names that
 `zig init` gives:
 
 ```zig
@@ -118,13 +119,13 @@ const await = @import("oruga").await;
 ```
 
 The function must be able to return an error, as `!T` says, because your program can stop it early with
-`error.Stopped`. oruga leaves a function with no `await` as you wrote it.
+`error.Stopped`. Oruga leaves a function with no `await` as you wrote it.
 
 One such function can wait for another: `try await(greet(db, id))`.
 
 ## Run it
 
-oruga changes what a call of the function does. `greet(&db, 7)` runs nothing yet. It gives a struct that
+Oruga changes what a call of the function does. `greet(&db, 7)` runs nothing yet. It gives a struct that
 holds the arguments and the place where the function is. Your loop then calls `wait_poll` until it gives
 a result:
 
@@ -161,18 +162,18 @@ whole server.
 | `wait_poll(*Self) ?WaitResult` | Gives null until the result is there. The first call starts the work |
 | `wait_stop(*Self) void` | Asks the work to end early. The calls of `wait_poll` go on until it has ended |
 
-A function that oruga generated gives a struct with the same three. The example has one written by
+A function that Oruga generated gives a struct with the same three. The example has one written by
 hand, in [database.zig](examples/greet/src/database.zig).
 
 ## How it works
 
-oruga runs when your program builds. It cuts your function at each `await`, and gives each piece a
+Oruga runs when your program builds. It cuts your function at each `await`, and gives each piece a
 number. These numbered pieces are called states. A variable that is needed after an `await` becomes a
 field of the struct, so that it is still there when the function goes on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.png">
-  <img src="docs/how-it-works-light.png" width="760" alt="When your program builds, oruga turns your function into a struct with one numbered state for each step. When it runs, your event loop calls wait_poll on a paused call, and gets null or the result.">
+  <img src="docs/how-it-works-light.png" width="760" alt="When your program builds, Oruga turns your function into a struct with one numbered state for each step. When it runs, your event loop calls wait_poll on a paused call, and gets null or the result.">
 </picture>
 
 The line `const row = try await(session.find(id));` becomes three states, in one
@@ -201,7 +202,7 @@ The line `const row = try await(session.find(id));` becomes three states, in one
 
 ## Limits
 
-oruga refuses what it cannot translate, and the message says what to write in its place. Today it
+Oruga refuses what it cannot translate, and the message says what to write in its place. Today it
 refuses:
 
 - two `await` calls in one statement, or an `await` that is not what runs first in its statement;
@@ -212,14 +213,14 @@ refuses:
 Two more limits:
 
 - A compile error in a generated file names a line of that file, and not of your source.
-- oruga wakes nothing. When an answer arrives, your loop must know which call it is for.
+- Oruga wakes nothing. When an answer arrives, your loop must know which call it is for.
 
 ## When to choose something else
 
-- **A thread for each request is fine for you.** Then use calls that block, and you need no oruga.
+- **A thread for each request is fine for you.** Then use calls that block, and you need no Oruga.
 - **You have one or two simple waits.** The pieces that you write by hand are short, and they add no
   dependency.
-- **You need a stable API today.** oruga has no release yet.
+- **You need a stable API today.** Names can change until 1.0.
 
 ## How it is checked
 
@@ -242,7 +243,7 @@ they cover functions of every size:
 Tests cover the rest:
 
 - **The Zig code repeats the Lean definition.** CI compares the two on 185,928 small functions.
-- **Each build checks its own output.** oruga reads back the file that it wrote, and stops your build
+- **Each build checks its own output.** Oruga reads back the file that it wrote, and stops your build
   when a state goes to the wrong place.
 - **Random functions run beside their originals.** `zig build test` writes 60 of them, runs both with
   failures and with a stop at each step, and compares what they did. CI uses a new seed on each run.

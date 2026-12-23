@@ -6,7 +6,7 @@ Use GitHub's private vulnerability reports: [open a report](https://github.com/c
 It stays private between you and the maintainer. Do not open a public issue or a pull request for a
 vulnerability.
 
-Say which commit you use, what an attacker can do, and how to repeat it. The function and its
+Say which version you use, what an attacker can do, and how to repeat it. The function and its
 generated file help most.
 
 ## What to expect
@@ -17,7 +17,7 @@ from that. Advisories credit the reporter, unless you decline.
 
 ## Supported versions
 
-oruga has no release yet, so `main` gets the fixes.
+The latest release gets fixes. Before 1.0 there are no backports.
 
 ## In scope
 

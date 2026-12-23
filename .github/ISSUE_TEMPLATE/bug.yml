@@ -37,7 +37,7 @@ body:
     id: version
     attributes:
       label: Versions
-      description: The commit of oruga, the output of `zig version`, and your system.
-      placeholder: oruga 6de8117, zig 0.16.0, Linux x86-64
+      description: The release or the commit of oruga, the output of `zig version`, and your system.
+      placeholder: oruga v0.1.0, zig 0.16.0, Linux x86-64
     validations:
       required: true
