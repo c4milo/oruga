@@ -17,7 +17,7 @@ const refusals = [_][]const u8{
     "refused.zig:2:13: error: a handler that waits returns an error union: a stop ends it with an error",
     "refused.zig:6:7: error: anytype cannot be a parameter of a handler that waits",
     "refused.zig:9:10: error: a comptime parameter is not supported here",
-    "refused.zig:13:9: error: wait takes one thing to wait for",
+    "refused.zig:13:9: error: await takes one thing to wait for",
     "refused.zig:16:15: error: a capture by pointer cannot live across a wait here",
     "refused.zig:20:9: error: an inline case cannot wait",
     "refused.zig:25:16: error: this capture cannot live across a wait",

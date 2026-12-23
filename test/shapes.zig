@@ -1,6 +1,6 @@
 //! The other shapes a handler can take.
 const db = @import("database");
-const wait = db.wait;
+const await = db.await;
 
 pub const Kind = union(enum) { rows: u32, audit: u64, none };
 fn next_kind(i: *u32) ?Kind {
@@ -16,7 +16,7 @@ fn next_kind(i: *u32) ?Kind {
 
 pub fn inner(ctx: *db.Ctx, page: u32) db.Failure!u64 {
     defer ctx.log(page);
-    const rows = try wait(db.next_page(ctx, 1, page));
+    const rows = try await(db.next_page(ctx, 1, page));
     if (rows.len == 0) return 0;
     return rows[0].amount;
 }
@@ -25,10 +25,10 @@ pub fn inner(ctx: *db.Ctx, page: u32) db.Failure!u64 {
 pub fn letters(ctx: *db.Ctx, page: u32) !u64 {
     var sum: u64 = 0;
     for (0..3, "abc") |i, letter| {
-        defer wait(db.commit(ctx)) catch |e| ctx.log(e);
-        const amount = wait(inner(ctx, page)) catch |e| {
+        defer await(db.commit(ctx)) catch |e| ctx.log(e);
+        const amount = await(inner(ctx, page)) catch |e| {
             ctx.log(e);
-            wait(db.rollback(ctx)) catch |again| {
+            await(db.rollback(ctx)) catch |again| {
                 ctx.log(again);
                 break;
             };
@@ -48,7 +48,7 @@ pub fn pages(ctx: *db.Ctx, first: u32) !u64 {
         for (0..3) |i| {
             defer ctx.closed += 1;
             if (i == 1 and page == 2) continue :outer;
-            sum += wait(letters(ctx, page)) catch |e| {
+            sum += await(letters(ctx, page)) catch |e| {
                 ctx.log(e);
                 break :outer;
             };
@@ -64,21 +64,21 @@ pub fn shapes(ctx: *db.Ctx) !u64 {
     while (next_kind(&at)) |kind| {
         defer ctx.closed += 1;
         switch (kind) {
-            .rows => |page| sum += try wait(pages(ctx, page)),
-            .audit => |total| if (wait(db.audit(ctx, total))) |n| {
+            .rows => |page| sum += try await(pages(ctx, page)),
+            .audit => |total| if (await(db.audit(ctx, total))) |n| {
                 sum += n;
-                _ = try wait(db.find_user(ctx, n));
+                _ = try await(db.find_user(ctx, n));
             } else |failure| {
                 ctx.log(failure);
-                try wait(db.begin(ctx));
+                try await(db.begin(ctx));
             },
             .none => continue,
         }
     }
-    if ((try wait(db.find_user(ctx, 3))).id != 4) return error.Wrong;
+    if ((try await(db.find_user(ctx, 3))).id != 4) return error.Wrong;
     {
         errdefer ctx.log(sum);
-        try wait(db.commit(ctx));
+        try await(db.commit(ctx));
     }
     return sum;
 }
@@ -93,13 +93,13 @@ pub fn pointers(ctx: *db.Ctx) !u64 {
     var list = [_]u64{ 1, 2, 3 };
     for (&list, 1..) |*item, i| {
         ctx.closed += 1;
-        const n = try wait(db.audit(ctx, i));
+        const n = try await(db.audit(ctx, i));
         item.* += n;
     }
     for (list) |item| ctx.log(item);
     ctx.closed %= 3;
-    const user = wait(db.find_user(ctx, 2)) catch return try fallback(ctx);
-    const team = wait(db.find_user(ctx, user.id)) catch {
+    const user = await(db.find_user(ctx, 2)) catch return try fallback(ctx);
+    const team = await(db.find_user(ctx, user.id)) catch {
         ctx.closed = 1;
         return try fallback(ctx);
     };
@@ -111,9 +111,9 @@ pub fn pointers(ctx: *db.Ctx) !u64 {
 }
 
 pub fn no_value(ctx: *db.Ctx) !void {
-    try wait(db.begin(ctx));
+    try await(db.begin(ctx));
 }
 
 pub fn forever(ctx: *db.Ctx) !void {
-    while (true) try wait(db.begin(ctx));
+    while (true) try await(db.begin(ctx));
 }

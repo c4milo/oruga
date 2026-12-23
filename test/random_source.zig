@@ -43,9 +43,9 @@ const Writer = struct {
         const level = w.handler / level_size;
         if (level > 0 and w.chance(5)) {
             const callee = (level - 1) * level_size + w.random.uintLessThan(u32, level_size);
-            return w.put("wait(s.call(c, .{t}, h{d}))", .{ w.place, callee });
+            return w.put("await(s.call(c, .{t}, h{d}))", .{ w.place, callee });
         }
-        try w.put("wait(s.number(c, .{t}, {d}))", .{ w.place, w.id() });
+        try w.put("await(s.number(c, .{t}, {d}))", .{ w.place, w.id() });
     }
 
     fn block(w: *Writer, depth: u32) Error!void {
@@ -113,7 +113,7 @@ const Writer = struct {
     }
 
     fn handled(w: *Writer, depth: u32) Error!void {
-        try w.put("wait(s.mark(c, .{t}, {d})) catch ", .{ w.place, w.id() });
+        try w.put("await(s.mark(c, .{t}, {d})) catch ", .{ w.place, w.id() });
         try w.caught(depth);
         w.out.items.len -= 1;
         try w.put(";\n", .{});
@@ -224,10 +224,10 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(gpa);
     var prng: std.Random.DefaultPrng = .init(try std.fmt.parseInt(u64, args[1], 10));
     var w: Writer = .{ .gpa = gpa, .random = prng.random() };
-    try w.put("const s = @import(\"steps\");\nconst wait = s.wait;\n", .{});
+    try w.put("const s = @import(\"steps\");\nconst await = s.await;\n", .{});
     for (0..handlers_count) |n| {
         w.handler = @intCast(n);
-        try w.put("pub fn h{d}(c: *s.Ctx) s.Failure!u64 {{\nvar sum: u64 = 1;\nsum +%= try wait(s.number(c, .body, 0));\n", .{n});
+        try w.put("pub fn h{d}(c: *s.Ctx) s.Failure!u64 {{\nvar sum: u64 = 1;\nsum +%= try await(s.number(c, .body, 0));\n", .{n});
         for (0..statements_max) |_| try w.statement(0);
         try w.put("return sum;\n}}\n", .{});
     }

@@ -1,6 +1,6 @@
 //! What the random handlers call: steps that end after some polls, choices, and a log.
 //!
-//! `wait` here is the plain reading of a wait, with a model of a stop. So a test compares a
+//! `await` here is the plain reading of a wait, with a model of a stop. So a test compares a
 //! source and its machine for each stop too, and not only for each failure.
 const std = @import("std");
 
@@ -144,7 +144,7 @@ pub fn mark(c: *Ctx, place: Place, id: u32) Step(void) {
     return .{ .c = c, .id = id, .value = {}, .place = place };
 }
 
-pub fn wait(pending: anytype) @TypeOf(pending).WaitResult {
+pub fn await(pending: anytype) @TypeOf(pending).WaitResult {
     var p = pending;
     return p.run();
 }
