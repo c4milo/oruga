@@ -135,3 +135,25 @@ pub fn returns(ctx: *db.Ctx, kind: u32) !void {
     }
     return;
 }
+
+fn describe(ctx: *db.Ctx, e: anyerror) anyerror {
+    ctx.log(e);
+    return error.Described;
+}
+
+/// Locals with no type, whose value uses a capture only in a return.
+pub fn captures(ctx: *db.Ctx) !u64 {
+    const first = await(db.find_user(ctx, 2)) catch |err| return describe(ctx, err);
+    const second = await(db.find_user(ctx, first.id)) catch |err| {
+        return describe(ctx, err);
+    };
+    const third = await(db.find_user(ctx, second.id)) catch |err| return fallback(ctx) catch |again| {
+        ctx.log(again);
+        return describe(ctx, err);
+    };
+    const fourth = await(db.find_user(ctx, third.id)) catch |err| {
+        const code = @intFromError(err);
+        return if (code == 0) 0 else err;
+    };
+    return first.id + second.id + third.id + fourth.id;
+}

@@ -132,11 +132,44 @@ fn plan(c: *Copy, n: Node) Error!void {
 }
 
 fn plan_return(c: *Copy, n: Node) Error!void {
-    if (c.mode == .infer) return c.replace(n, .{ .text = "unreachable" });
+    if (c.mode == .infer) return c.replace(n, .{ .text = try never(c, n) });
     if (c.r.tree.nodeData(n).opt_node == .none) return c.replace(n, .return_void);
     const first = c.r.tree.firstToken(n);
     c.at(first).keyword = .return_;
     try c.close_after(n, .{ .start = first, .kind = .paren });
+}
+
+/// What stands for a return where only the type counts. Zig refuses a capture or a local that
+/// nothing uses, so this names each one that the return used.
+fn never(c: *Copy, n: Node) Error![]const u8 {
+    const tree = c.r.tree;
+    const first = tree.firstToken(n);
+    const last = tree.lastToken(n);
+    var out = c.r.new_text();
+    try out.write("_s.never(.{");
+    for (first..last + 1) |i| {
+        const t: Tok = @intCast(i);
+        if (!names_value(tree, t)) continue;
+        const name = tree.tokenSlice(t);
+        if (declares(tree, c.first, first, name) and !declares(tree, first, last + 1, name))
+            try out.write(try c.r.fmt(" &{s},", .{name}));
+    }
+    try out.write(" })");
+    return out.out.items;
+}
+
+/// Whether a token from `first` up to `end` declares `name`, as a local or as a capture.
+fn declares(tree: *const Ast, first: Tok, end: Tok, name: []const u8) bool {
+    for (first + 1..@max(first + 1, end)) |i| {
+        const t: Tok = @intCast(i);
+        if (tree.tokenTag(t) != .identifier or !std.mem.eql(u8, tree.tokenSlice(t), name)) continue;
+        switch (tree.tokenTag(t - 1)) {
+            .keyword_const, .keyword_var, .pipe => return true,
+            .asterisk, .comma => if (tree.tokenTag(t + 1) == .pipe or tree.tokenTag(t - 2) == .pipe) return true,
+            else => {},
+        }
+    }
+    return false;
 }
 
 /// A wait has the type of its result.

@@ -14,6 +14,12 @@ pub fn value(comptime T: type) T {
     unreachable;
 }
 
+/// A way out of the handler, for `@TypeOf` alone. Nothing calls it.
+pub fn never(used: anytype) noreturn {
+    _ = used;
+    unreachable;
+}
+
 /// The type of a local that lives in a frame.
 pub fn Kept(comptime T: type, comptime name: []const u8) type {
     if (@typeInfo(T) == .comptime_int or @typeInfo(T) == .comptime_float)
