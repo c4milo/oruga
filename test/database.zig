@@ -56,7 +56,7 @@ pub fn Op(comptime T: type) type {
     };
 }
 /// The plain reading of a handler: it polls until the answer is there.
-pub fn wait(pending: anytype) Waited(@TypeOf(pending)) {
+pub fn await(pending: anytype) Waited(@TypeOf(pending)) {
     // Another handler, in its plain reading, ran to its end already.
     if (@typeInfo(@TypeOf(pending)) == .error_union) return pending;
     var p = pending;

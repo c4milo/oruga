@@ -5,8 +5,8 @@
 //!   wait_poll(*Self) ?WaitResult   null while it is not ready
 //!   wait_stop(*Self) void          asks it to end early; polls go on until it gives a result
 //! A generated handler is such a struct too, so one handler can wait for another.
-pub fn wait(pending: anytype) @TypeOf(pending).WaitResult {
-    @compileError("run the generator over this file: wait() has no body of its own");
+pub fn await(pending: anytype) @TypeOf(pending).WaitResult {
+    @compileError("run the generator over this file: await() has no body of its own");
 }
 
 /// A value of type T for `@TypeOf` alone. Nothing calls it.

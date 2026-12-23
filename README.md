@@ -7,14 +7,14 @@ The machine needs no fiber and no stack of its own, and it allocates nothing.
 
 ```zig
 pub fn greet(db: *Database, id: u32) ![]const u8 {
-    const session = try wait(db.open());
-    defer wait(session.close());
-    const row = try wait(session.find(id));
+    const session = try await(db.open());
+    defer await(session.close());
+    const row = try await(session.find(id));
     return row.name;
 }
 ```
 
-The generator copies code without a `wait` as written. It splits the rest at each `wait`. A local
+The generator copies code without an `await` as written. It splits the rest at each `await`. A local
 that lives across a wait becomes a field of the machine's frame, and Zig works out its type.
 
 ## A thing to wait for

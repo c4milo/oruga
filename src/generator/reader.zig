@@ -88,13 +88,13 @@ pub const Reader = struct {
     pub fn is_wait(r: *Reader, n: Node) bool {
         var buffer: [1]Node = undefined;
         const call = r.tree.fullCall(&buffer, n) orelse return false;
-        return std.mem.eql(u8, r.tree.getNodeSource(call.ast.fn_expr), "wait");
+        return std.mem.eql(u8, r.tree.getNodeSource(call.ast.fn_expr), "await");
     }
 
     pub fn call_operand(r: *Reader, n: Node) Error!Node {
         var buffer: [1]Node = undefined;
         const call = r.tree.fullCall(&buffer, n).?;
-        if (call.ast.params.len != 1) return r.refuse(r.tree.firstToken(n), "wait takes one thing to wait for");
+        if (call.ast.params.len != 1) return r.refuse(r.tree.firstToken(n), "await takes one thing to wait for");
         return call.ast.params[0];
     }
 
