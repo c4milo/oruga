@@ -114,7 +114,7 @@ theorem at_seq {code : List (Instr A C W)} {k s t l} (h : At code (cleanup k) (G
   by_cases hn : x = .next
   · simp only [hn, ite_true]
     exact ⟨env, R, fun y hy => G y (by simp [exits, mem_union, hy])⟩
-  · simp only [hn, ite_false, Bool.false_eq_true]
+  · simp only [hn, ite_false]
     exact G x (by simp [exits, mem_union, hx, hn])
 
 theorem at_ite {code : List (Instr A C W)} {cl G c s t l} (h : At code cl G (.ite c s t) l) :
@@ -140,7 +140,7 @@ theorem at_loop {code : List (Instr A C W)} {k b p l}
   have R := H.right
   rw [length_lower] at R
   refine ⟨_, H.left, fun x hx => ?_⟩
-  simp only [Good, inLoop, loopTo]
+  simp only [Good, inLoop]
   by_cases hn : goesOn x
   · simp only [hn, ite_true]
     refine ⟨_, R, fun y hy => ?_⟩
@@ -211,11 +211,11 @@ theorem agree_exit (m : Sem A C W D) (code : List (Instr A C W)) {x k d h t}
   | stop => simp only [srcExit, Good] at *; simp [machNext, g]
   | seq q k =>
     simp only [srcExit, Good] at *
-    by_cases hx : x = .next <;> simp only [hx, Bool.false_eq_true, ite_true, ite_false] at g ⊢
+    by_cases hx : x = .next <;> simp only [hx, ite_true, ite_false] at g ⊢
     · exact Or.inl ⟨⟨rfl, rfl, g⟩, by simp only [meas, ksize]; omega⟩
     · exact Or.inl ⟨⟨rfl, rfl, g⟩, by simp only [meas, ksize]; omega⟩
   | body b p k =>
-    simp only [srcExit, Good, loopTo] at *
+    simp only [srcExit, Good] at *
     by_cases hx : goesOn x <;> simp only [hx, Bool.false_eq_true, ite_true, ite_false] at g ⊢
     · exact Or.inl ⟨⟨rfl, rfl, g⟩, by simp only [meas, ksize]; omega⟩
     · exact Or.inl ⟨⟨rfl, rfl, g⟩, by simp only [meas, ksize]; omega⟩
@@ -281,7 +281,7 @@ theorem agree_run (m : Sem A C W D) (code : List (Instr A C W)) {s k d h t}
       | true =>
         simp only [Bool.not_false, Bool.and_self, ite_true]
         refine Or.inr ⟨_, by simp only [machNext, H, ht]; rfl, ?_⟩
-        refine ⟨rfl, by simp [ht], ?_⟩
+        refine ⟨rfl, by simp, ?_⟩
         exact G (.ret true) (by simp [exits, hc])
       | false =>
         simp only [Bool.not_false, Bool.and_true, Bool.false_or, Bool.false_eq_true, ite_false, Bool.false_eq_true]

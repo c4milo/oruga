@@ -1,0 +1,85 @@
+# The checks of each push to main and of each pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x86-64, runner: ubuntu-26.04 }
+          - { name: Linux arm64, runner: ubuntu-26.04-arm }
+          - { name: macOS arm64, runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Zig
+        run: tools/install_zig.sh "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+      - name: Test and lint
+        run: zig build test lint --summary all
+      - name: Test in ReleaseSafe
+        run: zig build test -Doptimize=ReleaseSafe
+      # Other random handlers on each run. A failure repeats with the seed that this step prints.
+      - name: Test with a new seed
+        run: |
+          echo "zig build test -Dseed=${{ github.run_id }}"
+          zig build test -Dseed=${{ github.run_id }}
+      - name: Test the example
+        working-directory: examples/greet
+        run: zig build test
+
+  proofs:
+    name: Proofs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Zig
+        run: tools/install_zig.sh "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+      - name: Restore Lean
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/lean
+          key: lean-${{ hashFiles('proofs/lean-toolchain', 'tools/install_lean.sh') }}
+      - name: Install Lean
+        run: tools/install_lean.sh "$HOME/lean" >> "$GITHUB_PATH"
+      # A `sorry` is a warning, and --wfail makes each warning an error.
+      - name: Check the proofs
+        working-directory: proofs
+        run: lake build --wfail
+      - name: Compare the committed handlers with the proved definition
+        working-directory: proofs
+        run: lake env lean --run Vectors.lean | cmp - ../src/generator/lower_vectors.txt
+      - name: Compare the generator with the proved definition on every small handler
+        run: |
+          (cd proofs && lake env lean --run Vectors.lean full) > "$RUNNER_TEMP/vectors.txt"
+          zig build test -Dvectors="$RUNNER_TEMP/vectors.txt"
+
+  commits:
+    name: Commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Install Zig
+        run: tools/install_zig.sh "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+      - run: zig build lint-commits
