@@ -1,0 +1,43 @@
+name: Bug
+description: The generator stops on a valid handler, or a generated handler does something else than its source.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a vulnerability here. [SECURITY.md](https://github.com/c4milo/oruga/blob/main/SECURITY.md) says where to send it.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What goes wrong
+      options:
+        - oruga stops with "This is a mistake of oruga"
+        - oruga refuses a handler that it should accept
+        - Zig does not compile the generated file
+        - The generated handler does something else than its source
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: handler
+    attributes:
+      label: The handler
+      description: The smallest function that shows it.
+      render: zig
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The whole error message, or what the handler did and what you expected.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: The commit of oruga, the output of `zig version`, and your system.
+      placeholder: oruga 6de8117, zig 0.16.0, Linux x86-64
+    validations:
+      required: true
