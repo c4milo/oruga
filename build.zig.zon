@@ -7,8 +7,8 @@
         // The developer tools alone. Only the root build asks for it, so a project that depends
         // on oruga never fetches it.
         .pepegrillo = .{
-            .url = "git+https://github.com/c4milo/pepegrillo#9ae244b9ab55eb8c7259a656d08db85c9f8c42e8",
-            .hash = "pepegrillo-0.0.0-axiFUFeJDACO8UB_GWT7OSbSKD2QOChXCg68MdfzduJq",
+            .url = "git+https://github.com/c4milo/pepegrillo#beb039a6aab60e0574e3e100c38f202a56b1f70e",
+            .hash = "pepegrillo-0.0.0-axiFUJipDgCyXZhOUveey-X7y0rA05RunnZ0oiNbLoqw",
             .lazy = true,
         },
     },
