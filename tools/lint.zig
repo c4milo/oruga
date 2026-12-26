@@ -1,5 +1,5 @@
-//! The rules on files: a source file stays at or under 500 lines, and a document renders on
-//! GitHub as written. The rules are pepegrillo's, and this file holds their configuration.
+//! The rules on files: a source file stays at or under 500 lines, a document renders on
+//! GitHub as written, and a name is a standard term. The rules are pepegrillo's, and this file holds their configuration.
 const std = @import("std");
 const pepegrillo = @import("pepegrillo");
 const rules = pepegrillo.lint.rules;
@@ -26,6 +26,9 @@ const markdown = rules.markdown.Rule(.{
     },
 });
 
+/// A name uses the term that programmers already know, such as `idle_timeout_ns` and not `silence_ns`.
+const standard_terms = rules.standard_terms.Rule(.{ .scope = .{ .extensions = &.{".zig"} } });
+
 pub fn main(init: std.process.Init) !void {
-    return pepegrillo.lint.Linter(.{ file_length, markdown }).main(init);
+    return pepegrillo.lint.Linter(.{ file_length, markdown, standard_terms }).main(init);
 }

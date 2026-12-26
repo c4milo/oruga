@@ -46,6 +46,8 @@ CI runs all of these on each pull request.
   the proofs have no `sorry`.
 - **Small pieces.** A function scores 15 or less on cognitive complexity, and a file has 500 lines or
   fewer. Split it, and do not raise the limit.
+- **Standard terms.** A name uses the word that programmers already know from an RFC, the operating system
+  or Zig's std: `idle_timeout_ns`, and not `silence_ns`. The lint refuses the made-up words that it knows.
 - **Clear refusals.** When oruga refuses a function, the message says what to write in its place.
 
 ## Commits
