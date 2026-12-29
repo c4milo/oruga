@@ -25,13 +25,39 @@ const refusals = [_][]const u8{
 
 /// What Zig prints for the generated file of test/wrong_types.zig, one for each function.
 const wrong_types = [_][]const u8{
-    "open(\"one\"); }) // test/wrong_types.zig:19\n",
-    "_f.result = _e2; continue :_sw 2; }); // test/wrong_types.zig:23\n",
-    "fn in_a_type(first: Op.Missing) in_a_type_frame { // test/wrong_types.zig:27\n",
-    "_f.answer_1.low, // And one beside it. // test/wrong_types.zig:36\n",
-    "\"three\"); // test/wrong_types.zig:42\n",
-    "_s.end_of_body(WaitResult, &_f.result); // test/wrong_types.zig:47\n",
-    "return \"five\"; // test/wrong_types.zig:51\n",
+    "open(\"one\"); }) // test/wrong_types.zig:20\n",
+    "_f.result = _e2; continue :_sw 2; }); // test/wrong_types.zig:24\n",
+    "fn in_a_type(first: Op.Missing) in_a_type_frame { // test/wrong_types.zig:28\n",
+    "_f.answer_1.low, // And one beside it. // test/wrong_types.zig:37\n",
+    "\"three\"); // test/wrong_types.zig:43\n",
+    "_s.end_of_body(WaitResult, &_f.result); // test/wrong_types.zig:48\n",
+    "return \"five\"; // test/wrong_types.zig:52\n",
+};
+
+/// What Zig prints for the generated file of test/promise_in_defer.zig.
+const promises_in_defer = [_][]const u8{
+    "error: a defer or an errdefer cannot wait for a promise, and neither can a function that it waits for: wait before it, and keep the result\n",
+    "test/promise_in_defer.zig:12\n",
+    "test/promise_in_defer.zig:17\n",
+    "test/promise_in_defer.zig:22\n",
+    "test/promise_in_defer.zig:30\n",
+    "test/promise_in_defer.zig:51\n",
+};
+
+/// What Zig prints for the generated file of test/promise_misuse.zig.
+const promise_misuses = [_][]const u8{
+    "error: await takes the address of a promise, such as &created[i], and not a copy\n",
+    "test/promise_misuse.zig:9\n",
+    "error: all runs calls, and a promise is not a call: wait for each one with await(&promise)\n",
+    "test/promise_misuse.zig:15\n",
+    "error: await takes a call or the address of a promise, and not another pointer: write await(call), and not await(&call)\n",
+    "test/promise_misuse.zig:20\n",
+    "error: a loop with |*item| needs a slice or the address of an array: write for (&items) |*item|\n",
+    "test/promise_misuse.zig:24\n",
+    "handlers.Boxed waits for a promise, so it needs wait_blocked: see 'Make a thing to wait for' in the README of oruga\n",
+    "handlers.Silent must declare waits_for_promise. It is false for a type that runs no call and polls no promise: see 'Make a thing to wait for' in the README of oruga\n",
+    "test/promise_misuse.zig:59\n",
+    "test/promise_misuse.zig:63\n",
 };
 
 pub fn add(b: *std.Build, step: *std.Build.Step, program: *std.Build.Step.Compile) void {
@@ -41,11 +67,19 @@ pub fn add(b: *std.Build, step: *std.Build.Step, program: *std.Build.Step.Compil
     const no_syntax = b.addWriteFiles().add("no_syntax.zig", "fn unfinished() !void {\n    try await(op)\n}\n");
     add_refusal(b, step, program, no_syntax, "no_syntax.zig", &.{"no_syntax.zig:2:18: error: expected ';' after statement\n    try await(op)\n"});
 
-    const generated = tests.run_generator(b, program, b.path("test/wrong_types.zig"));
+    add_compile_error(b, step, program, "test/wrong_types.zig", &wrong_types);
+    add_compile_error(b, step, program, "test/promise_in_defer.zig", &promises_in_defer);
+    add_compile_error(b, step, program, "test/promise_misuse.zig", &promise_misuses);
+}
+
+/// Compiles what oruga writes for `path`. Zig must refuse it with `messages`.
+fn add_compile_error(b: *std.Build, step: *std.Build.Step, program: *std.Build.Step.Compile, path: []const u8, messages: []const []const u8) void {
+    const generated = tests.run_generator(b, program, b.path(path));
     const compile = b.addSystemCommand(&.{ b.graph.zig_exe, "build-obj", "-fno-emit-bin", "--color", "off", "--dep", "oruga" });
     compile.addPrefixedFileArg("-Mroot=", generated);
     compile.addPrefixedFileArg("-Moruga=", b.path("src/oruga.zig"));
-    expect(compile, &wrong_types);
+    compile.addFileInput(b.path("src/promise.zig"));
+    expect(compile, messages);
     step.dependOn(&compile.step);
 }
 

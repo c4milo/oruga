@@ -26,6 +26,9 @@ fn print_act(r: *reader.Reader, out: *Out, text: []const u8, exits: []const core
     }
 }
 
+/// The error of a wait for a promise in a `defer`. A stop does not end it, so a cycle would never end.
+const promise_in_cleanup = "a defer or an errdefer cannot wait for a promise, and neither can a function that it waits for: wait before it, and keep the result";
+
 fn print_arm(r: *reader.Reader, out: *Out, at: usize, instr: core.Instr) !void {
     switch (instr) {
         .goto => |l| try out.appendSlice(r.gpa, try r.fmt("            {d} => continue :_sw {d},\n", .{ at, l })),
@@ -42,8 +45,15 @@ fn print_arm(r: *reader.Reader, out: *Out, at: usize, instr: core.Instr) !void {
         )),
         .wait => |w| {
             try out.appendSlice(r.gpa, try r.fmt("            {d} => {{\n", .{at}));
+            const mark = r.waits.items[w.id].mark;
             const cut = if (w.cut) |c| try r.fmt("{{ _f.result = error.Stopped; continue :_sw {d}; }}\n", .{c}) else "";
-            if (w.cut != null) try out.appendSlice(r.gpa, try r.fmt("                if (_f.halt and !_f.polled) {s}", .{cut}));
+            if (w.cut != null) {
+                // After a stop, a wait for a promise ends at the next poll. This does not stop the call.
+                try out.appendSlice(r.gpa, try r.fmt("                if (_f.halt and (!_f.polled or _A{d})) {s}", .{ w.id, cut }));
+            } else {
+                // Only a wait in a cleanup has no cut.
+                try out.appendSlice(r.gpa, try r.fmt("                if (_W{d}) @compileError(\"{s}\");{s}\n", .{ w.id, promise_in_cleanup, mark }));
+            }
             try out.appendSlice(r.gpa, try r.fmt(
                 \\                const _v = _f.w.w{d}.wait_poll() orelse {{{s}
                 \\                    _f.polled = true;
@@ -52,7 +62,7 @@ fn print_arm(r: *reader.Reader, out: *Out, at: usize, instr: core.Instr) !void {
                 \\                }};
                 \\                _f.polled = false;
                 \\
-            , .{ w.id, r.waits.items[w.id].mark, at }));
+            , .{ w.id, mark, at }));
             if (w.cut != null) try out.appendSlice(r.gpa, try r.fmt("                if (_f.halt) {s}", .{cut}));
             try out.appendSlice(r.gpa, try r.fmt("                _f.r = .{{ .r{d} = _v }};\n                continue :_sw {d};\n            }},\n", .{ w.id, w.next }));
         },
@@ -125,6 +135,9 @@ fn function(r: *reader.Reader, out: *Out, proto: Ast.full.FnProto, body: Ast.Nod
     const head_end = tree.firstToken(result_node) - @intFromBool(is_inferred(tree, result_node));
     try out.appendSlice(r.gpa, tree.source[tree.tokenStart(proto.firstToken())..tree.tokenStart(head_end)]);
     try out.appendSlice(r.gpa, try r.fmt("{s}_frame {{{s}\n    return .{{{s} }};\n}}\n\n", .{ name, try r.mark(head_end), starts }));
+    try r.decls.appendSlice(r.gpa, "    pub const waits_for_promise = false");
+    for (0..r.waits.items.len) |i| try r.decls.appendSlice(r.gpa, try r.fmt(" or _W{d}", .{i}));
+    try r.decls.appendSlice(r.gpa, ";\n");
     try out.appendSlice(r.gpa, try r.fmt(
         \\pub const {s}_frame = struct {{
         \\    const _F = @This();
@@ -137,7 +150,7 @@ fn function(r: *reader.Reader, out: *Out, proto: Ast.full.FnProto, body: Ast.Nod
     , .{ name, result, try r.mark(head_end), r.decls.items, r.fields.items }));
     for (0..r.waits.items.len) |i| try out.appendSlice(r.gpa, try r.fmt(" w{d}: _P{d},", .{ i, i }));
     try out.appendSlice(r.gpa, " } = undefined,\n    r: union {");
-    for (0..r.waits.items.len) |i| try out.appendSlice(r.gpa, try r.fmt(" r{d}: _P{d}.WaitResult,", .{ i, i }));
+    for (0..r.waits.items.len) |i| try out.appendSlice(r.gpa, try r.fmt(" r{d}: _R{d},", .{ i, i }));
     try out.appendSlice(r.gpa,
         \\ } = undefined,
         \\
@@ -164,6 +177,10 @@ fn function(r: *reader.Reader, out: *Out, proto: Ast.full.FnProto, body: Ast.Nod
         \\        };
         \\    }
         \\
+        \\
+    );
+    try print_wait_blocked(r, out, code);
+    try out.appendSlice(r.gpa,
         \\    pub fn wait_poll(_f: *_F) ?WaitResult {
         \\        _sw: switch (_f.state) {
         \\
@@ -171,6 +188,23 @@ fn function(r: *reader.Reader, out: *Out, proto: Ast.full.FnProto, body: Ast.Nod
     for (code, 0..) |instr, at| try print_arm(r, out, at, instr);
     try out.appendSlice(r.gpa, "            else => unreachable,\n        }\n    }\n};\n");
     return .{ .name = try r.fmt("{s}_frame", .{name}), .code = code };
+}
+
+/// The frame's `wait_blocked`. A wait in a cleanup has no cut, and waits for no promise. After a stop, the
+/// frame leaves any other wait for a promise at its next poll.
+fn print_wait_blocked(r: *reader.Reader, out: *Out, code: []const core.Instr) !void {
+    var arms: Out = .empty;
+    for (code, 0..) |instr, at| if (instr == .wait and instr.wait.cut != null)
+        try arms.appendSlice(r.gpa, try r.fmt("            {d} => _s.is_blocked(&_f.w.w{d}, _g),\n", .{ at, instr.wait.id }));
+    try out.appendSlice(r.gpa, try r.fmt(
+        \\    pub fn wait_blocked(_f: *const _F, {s}: *const _s.Group) bool {{
+        \\        return _f.polled and !_f.halt and switch (_f.state) {{
+        \\{s}            else => false,
+        \\        }};
+        \\    }}
+        \\
+        \\
+    , .{ if (arms.items.len == 0) "_" else "_g", arms.items }));
 }
 
 /// What a run wrote so far.

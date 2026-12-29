@@ -24,7 +24,7 @@ pub const Session = struct {
     }
 };
 
-/// A thing to wait for. These three public declarations are all that `await` needs.
+/// A thing to wait for. These four public declarations are all that it needs.
 fn Request(comptime Answer: type) type {
     return struct {
         db: *Database,
@@ -32,6 +32,7 @@ fn Request(comptime Answer: type) type {
         ready_at: ?u32 = null,
 
         pub const WaitResult = Answer;
+        pub const waits_for_promise = false;
 
         /// Null until the answer is there. The first call sends the request.
         pub fn wait_poll(request: *@This()) ?WaitResult {

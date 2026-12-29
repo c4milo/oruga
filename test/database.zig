@@ -36,6 +36,7 @@ pub fn Op(comptime T: type) type {
         left: ?u32 = null,
         stopped: bool = false,
         pub const WaitResult = Failure!T;
+        pub const waits_for_promise = false;
         const Self = @This();
         pub fn wait_poll(o: *Self) ?WaitResult {
             if (o.left == null) {
@@ -110,6 +111,7 @@ pub const Sum = struct {
     more: []const u64 = &.{},
     op: Op(u64),
     pub const WaitResult = Failure!u64;
+    pub const waits_for_promise = false;
     pub fn wait_poll(s: *Sum) ?WaitResult {
         const answer = s.op.wait_poll() orelse return null;
         var total = answer catch |err| return err;

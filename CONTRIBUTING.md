@@ -41,9 +41,10 @@ CI runs all of these on each pull request.
 - **A test that fails without it.** For a function that oruga should accept, add it to
   [test/shapes.zig](test/shapes.zig), and compare it with its source in
   [test/shapes_test.zig](test/shapes_test.zig). For one that it should refuse, add it to
-  [test/refused.zig](test/refused.zig), and its message to [build/tests.zig](build/tests.zig).
+  [test/refused.zig](test/refused.zig), and its message to [build/error_tests.zig](build/error_tests.zig).
 - **The same rule in Lean.** `lower.zig` and [Lower.lean](proofs/Oruga/Lower.lean) change together, and
-  the proofs have no `sorry`.
+  so do `all` in [promise.zig](src/promise.zig) and [All.lean](proofs/Oruga/All.lean) with
+  [Deadlock.lean](proofs/Oruga/Deadlock.lean). The proofs have no `sorry`.
 - **Small pieces.** A function scores 15 or less on cognitive complexity, and a file has 500 lines or
   fewer. Split it, and do not raise the limit.
 - **Standard terms.** A name uses the word that programmers already know from an RFC, the operating system
@@ -64,6 +65,7 @@ CI runs all of these on each pull request.
 | Path | Holds |
 | --- | --- |
 | [src/oruga.zig](src/oruga.zig) | The module that a function imports: `await`, and what the generated code uses |
+| [src/promise.zig](src/promise.zig) | `all`, `Promise` and `Call`, and the checks of what a function waits for |
 | [src/generator/](src/generator) | The generator. `reader*.zig` reads the source, `lower.zig` makes the states, and `read_back.zig` checks the result |
 | [proofs/](proofs) | The Lean proofs, and the program that writes functions for the comparison |
 | [test/](test) | Functions written by hand, random functions, and one function for each refusal |

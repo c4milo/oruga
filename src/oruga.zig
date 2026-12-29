@@ -1,15 +1,42 @@
 //! What generated handlers read, and the names that a handler source uses.
 //!
-//! A thing to wait for is a struct with these declarations:
+//! A thing to wait for is a struct or a union with these declarations:
 //!   WaitResult                     the type that the wait gives
 //!   wait_poll(*Self) ?WaitResult   null while it is not ready
 //!   wait_stop(*Self) void          asks it to end early; polls go on until it gives a result
-//! A generated handler is such a struct too, so one handler can wait for another.
+//!   waits_for_promise: bool        whether it waits for a promise, itself or in a call that it runs
+//! A wait in a `defer` or an `errdefer` needs `waits_for_promise`, and so do the calls of an `all`. When it is
+//! true, the type needs one more:
+//!   wait_blocked(*const Self, *const Group) bool   see `is_blocked`
+//! A generated handler is such a struct too, so one handler can wait for another. A handler can
+//! also wait for a `Promise`: it gives `await` a pointer to the promise.
 const std = @import("std");
+const promise = @import("promise.zig");
+
+pub const Promise = promise.Promise;
+pub const Call = promise.Call;
+pub const all = promise.all;
+pub const Group = promise.Group;
+pub const is_blocked = promise.is_blocked;
+pub const has_promise_wait = promise.has_promise_wait;
+pub const is_promise_address = promise.is_promise_address;
 
 /// Waits for `pending`, and gives its result.
-pub fn await(pending: anytype) @TypeOf(pending).WaitResult {
+pub fn await(pending: anytype) WaitResult(@TypeOf(pending)) {
     @compileError("run the generator over this file: await() has no body of its own");
+}
+
+/// What a wait for a T gives. A T can be a pointer to a promise. This reads the type that `wait_poll` gives.
+/// It does not read `@typeInfo(T)`, because the fields of T can depend on the function that waits for it.
+pub fn WaitResult(comptime T: type) type {
+    return @typeInfo(@TypeOf(value(*T).*.wait_poll())).optional.child;
+}
+
+/// The type T of what a loop with `|*item|` reads. Refuses an array, as Zig does: the frame would hold a
+/// copy, and each pointer would point into it.
+pub fn ItemsByPointer(comptime T: type) type {
+    if (@typeInfo(T) == .array) @compileError("a loop with |*item| needs a slice or the address of an array: write for (&items) |*item|");
+    return T;
 }
 
 /// A value of type T for `@TypeOf` alone. Nothing calls it.
