@@ -79,6 +79,7 @@ pub fn Step(comptime T: type) type {
 
         const Self = @This();
         pub const WaitResult = Failure!T;
+        pub const waits_for_promise = false;
 
         pub fn wait_poll(s: *Self) ?WaitResult {
             if (!s.c.poll(s.id, &s.left)) return null;
@@ -103,6 +104,7 @@ const Sum = struct {
     place: Place,
 
     pub const WaitResult = Failure!u64;
+    pub const waits_for_promise = false;
 
     pub fn wait_poll(s: *Sum) ?WaitResult {
         const answer = s.step.wait_poll() orelse return null;

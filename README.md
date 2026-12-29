@@ -151,7 +151,7 @@ if (call.wait_poll()) |result| {
 - **Do not move the struct after the first `wait_poll`.** Its fields can point to each other.
 - **To end it early, call `wait_stop`,** and then `wait_poll` until it gives a result. The function leaves at
   its current `await` with `error.Stopped`. A `catch` on that `await` does not see the error, but each
-  `defer` and `errdefer` still runs, and can wait too.
+  `defer` and `errdefer` still runs. Each one can wait too, but [not for a promise](#wait-for-several-calls-at-once).
 - **Do not drop a struct whose function has not ended.** Stop it first. If you do not, its `defer` statements
   never run.
 
@@ -159,18 +159,114 @@ if (call.wait_poll()) |result| {
 you. Its [waiting example](https://github.com/c4milo/connect-zig/tree/main/examples/waiting) is a
 whole server.
 
+## Wait for several calls at once
+
+`all` runs several calls at the same time, and ends when each of them has ended. Here `create_all` creates a
+list of nodes, and each `create` first waits for the nodes that its own node needs. `node.needs`
+holds their positions in the list, and `nodes_max` is the most nodes that a list can have:
+
+```zig
+const oruga = @import("oruga");
+const await = oruga.await;
+
+pub fn create_all(db: *Database, nodes: []const Node) Error!void {
+    var created: [nodes_max]oruga.Promise(Error!Id) = @splat(.{});
+    var creates: [nodes_max]oruga.Call(create) = undefined;
+    for (nodes, 0..) |node, i| creates[i] = create(db, node, &created);
+    try await(oruga.all(creates[0..nodes.len], created[0..nodes.len]));
+}
+
+fn create(db: *Database, node: Node, created: []const oruga.Promise(Error!Id)) Error!Id {
+    for (node.needs) |need| _ = try await(&created[need]);
+    return try await(db.insert(node));
+}
+```
+
+- **`Call(create)` is the type of a call of `create`.** You need it to keep the calls in an array.
+  All the calls of one `all` have the same type: they are calls of one function, or values of
+  [one type that you wrote](#make-a-thing-to-wait-for).
+- **A `Promise` keeps the result of one call.** `all` takes two slices of the same length, and `created[i]`
+  gets the result of `creates[i]`. The type names what the function returns, with its errors. For a function
+  that returns `!Id`, it is `Promise(anyerror!Id)`. After the `all`, `try await(&created[i])` gives the value
+  at once.
+- **Use new promises for each `all`.** If a promise was used before, or the slices have different lengths, the
+  program ends with a message.
+- **Any number of functions can wait for a promise.** Each one gets the same value, or the same error. `all`
+  polls its own calls again when a promise gets its result. Your loop must poll any other function that waits
+  for it.
+- **Wait for the promise itself, and not for a copy.** A copy that you make before the call ends never gets
+  the result. `await(created[i])` without the `&` does not compile, but Zig cannot refuse the address of a
+  copy. In `for (created) |promise|`, `promise` is a copy. Write `for (created) |*promise|` instead, or
+  `for (&created) |*promise|` for an array. There `promise` is already an address, so write `await(promise)`.
+- **An error does not stop the other calls.** When all have ended, `all` gives the error of the first call in the
+  slice that failed. The order in which they failed does not matter.
+- **A stop reaches each call that still runs.** A function that waits for a promise then leaves with
+  `error.Stopped`, as at any other `await`. In a `defer`, the calls of an `all` run to their end.
+- **A deadlock ends with `error.Deadlock`.** Calls that wait for each other's promises in a cycle can never go
+  on. When no call that is left can go on, `all` stops them and gives this error, also when another call
+  failed. The promises of the stopped calls give it too. A call that waits for something else, such as a
+  database, runs to its end first. Put `Deadlock` in the error set of a function that waits for `all` or for a
+  promise.
+- **`all` also finds a deadlock between functions that your loop polls.** When each one waits for a promise
+  that an `all` of another one runs, the last one that you poll gets the error. Then poll the others until
+  each one ends. One poll of each may not be enough, because the error goes from one function to the next.
+- **A wait for a promise that no `all` runs ends with `error.Deadlock` too.** The same is true for a copy that
+  you make before the call ends. It is also true for a promise whose function returned an error before its
+  `all`. In a call of an `all`, a `catch` on that wait does not see the error. There, the outermost `all`
+  stops the call when no other call can go on, and gives the error itself. When two functions that your loop
+  polls share a promise, the `all` that runs it must start first. If you poll the other function earlier, it
+  can get this error.
+- **`all` has no time limit.** It waits as long as one of its calls waits for something outside, such as a database.
+  Give each of those calls its own limit, or call `wait_stop` when the time is over.
+- **A `defer` or an `errdefer` cannot wait for a promise.** Zig refuses to compile it, also when the wait is in a
+  function that the `defer` waits for. A stop does not end a wait there, so a cycle would never end.
+
+When an answer arrives for one of the calls, poll the function that waits for `all`. Each poll of `all` polls
+every call that has not ended. `all` allocates no memory, and calls that share promises must run on one
+thread.
+
 ## Make a thing to wait for
 
-`await` takes a struct with these three public declarations:
+`await` takes the address of a [promise](#wait-for-several-calls-at-once), or a struct or a union with these
+four public declarations:
 
 | Declaration | What it does |
 | --- | --- |
 | `WaitResult` | The type that the `await` gives |
-| `wait_poll(*Self) ?WaitResult` | Gives null until the result is there. The first call starts the work |
+| `wait_poll(*Self) ?WaitResult` | Gives null until the result is there. The first call starts the work. A call that comes too early changes nothing |
 | `wait_stop(*Self) void` | Asks the work to end early. The calls of `wait_poll` go on until it has ended |
+| `waits_for_promise: bool` | Says whether your type waits for a promise. Without it, a wait for your type in a `defer` or an `errdefer` does not compile, and neither does an `all` whose calls are of your type or wait for it |
 
-A function that Oruga generated gives a struct with the same three. The example has one written by
-hand, in [database.zig](examples/greet/src/database.zig).
+The value of `waits_for_promise` depends on what your type does:
+
+- **It runs no call and polls no promise:** write `pub const waits_for_promise = false;`.
+- **It runs a call of type `T`:** write `pub const waits_for_promise = oruga.has_promise_wait(T);`. For calls of
+  several types, join one `has_promise_wait` for each type with `or`. When the call can wait for your type again,
+  Zig cannot compute the value. Write `true` or `false` yourself.
+- **It polls a promise itself:** write `pub const waits_for_promise = true;`. Your type must also give
+  `error.Stopped` after `wait_stop`, because the promise does not.
+
+> [!WARNING]
+> Zig cannot check the value. If your type says `false` and waits for a promise, a wait for it in a `defer`
+> compiles, and `all` cannot find a deadlock through it.
+
+When `waits_for_promise` is true, your type also needs `wait_blocked`, so that `all` can find a deadlock. Without
+it, an `all` of such calls does not compile. Here, `call` is the field that holds the call that your type runs,
+or the address of the promise:
+
+```zig
+pub fn wait_blocked(self: *const Self, group: *const oruga.Group) bool {
+    return oruga.is_blocked(&self.call, group);
+}
+```
+
+In `wait_poll`, do not poll a function that your type does not run.
+
+In `wait_blocked`, give false while your type waits for anything else. If your type stops a promise wait by
+itself, give false after the stop too.
+
+A function that Oruga generated gives a struct with all of these declarations. The example has a type written
+by hand that needs only the four in the table, in [database.zig](examples/greet/src/database.zig).
 
 ## How it works
 
@@ -213,7 +309,7 @@ Oruga refuses what it cannot translate, and the message says what to write in it
 refuses:
 
 - an `await` inside an `inline` loop, or inside a `switch` with a label;
-- a capture by pointer, as in `if (x) |*y|`, around an `await`;
+- a capture by pointer around an `await`, as in `if (x) |*y|`. A `for` can have one;
 - several names at once, as in `const a, const b = f();`;
 - a parameter that is `anytype` or `comptime`.
 
@@ -234,7 +330,7 @@ Two more limits:
 ## How it is checked
 
 [proofs/](proofs) holds the proofs, written in [Lean 4](https://lean-lang.org). They have no gaps (`sorry`), and
-they cover functions of every size:
+they cover functions of every size, and any number of calls in `all`:
 
 | Theorem | What it says |
 | --- | --- |
@@ -242,20 +338,38 @@ they cover functions of every size:
 | `never_stuck` | Each jump goes to a state that exists |
 | `defers_run_once` | When the function ends, each `defer` that it reached ran once |
 | `stop_waits_in_cleanup_only` | After a stop, only a `defer` or an `errdefer` waits |
+| `passes_are_enough` | When `all` gives the thread back, no result that a promise has can let one of its calls go on. This holds if a poll that comes too early changes nothing |
+| `result_never_changes` | A promise that has a result keeps it |
+| `ended_or_deadlock_or_outside` | After a poll of `all`, each call has ended, there is a deadlock, or a call waits for something from outside this `all` |
+| `deadlock_is_real` | In a deadlock, no poll and no answer from outside can change anything |
+| `answers_are_bounded` | `all` takes only as many answers as its calls can take together |
+| `ends_or_deadlock` | In whatever order the answers arrive, when no call waits for something outside any more, each call has ended, or there is a deadlock |
 | `no_lost_wake`, `late_wake_is_ignored` | A loop can name each waiting call by its place in a table and a count of the uses of that place. Then it loses no answer and ignores a late one, if no count repeats |
+
+Each theorem about `all` makes some of these assumptions, or none:
+
+- A poll that comes too early changes nothing.
+- A call that waits for a promise goes on exactly when the promise has its result.
+- Each call takes a limited number of answers.
 
 > [!IMPORTANT]
 > The proofs cover the step that turns a function into states, as
-> [Lower.lean](proofs/Oruga/Lower.lean) defines it. They do not cover the code that reads and writes
-> Zig text.
+> [Lower.lean](proofs/Oruga/Lower.lean) defines it. They also cover the way that `all` polls, as
+> [All.lean](proofs/Oruga/All.lean) and [Deadlock.lean](proofs/Oruga/Deadlock.lean) define it. They do
+> not cover the code that reads and writes Zig text, or how `all` finds a deadlock and stops its calls. They cover one
+> `all`, and not an `all` inside another one or a deadlock between two of them.
 
 Tests cover the rest:
 
-- **The Zig code repeats the Lean definition.** CI compares the two on 185,928 small functions.
+- **The Zig code that turns a function into states repeats the Lean definition.** CI compares the two on
+  185,928 small functions.
 - **Each build checks its own output.** Oruga reads back the file that it wrote, and stops your build
   when a state goes to the wrong place.
 - **Random functions run beside their originals.** `zig build test` writes 60 of them, runs both with
   failures and with a stop at each step, and compares what they did. CI uses a new seed on each run.
+- **Random calls run through `all`, and some wait for the results of others.** The tests answer one call at a
+  time, in a random order. After each answer, they check that exactly the calls that can go on have started. In
+  half of these runs, calls can also wait for each other in a cycle.
 
 ## Contributing
 

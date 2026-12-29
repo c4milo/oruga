@@ -4,6 +4,7 @@ const await = @import("oruga").await;
 
 const Op = struct {
     pub const WaitResult = error{Down}!u32;
+    pub const waits_for_promise = false;
     pub fn wait_poll(_: *Op) ?WaitResult {
         return 1;
     }

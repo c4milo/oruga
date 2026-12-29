@@ -205,7 +205,7 @@ fn plan_wait_type(c: *Copy, n: Node) Error!void {
     inner.used = c.x.used;
     try copy(c.r, &inner, c.r.tree.firstToken(pending), c.r.tree.lastToken(pending), .infer);
     c.x.used = inner.used;
-    c.replace(n, .{ .text = try c.r.fmt("_s.value(@TypeOf({s}).WaitResult)", .{inner.out.items}) });
+    c.replace(n, .{ .text = try c.r.fmt("_s.value(_s.WaitResult(@TypeOf({s})))", .{inner.out.items}) });
 }
 
 /// The waits that run before this text left their results in the frame.

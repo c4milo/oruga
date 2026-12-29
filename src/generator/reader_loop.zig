@@ -152,7 +152,9 @@ fn read_range(f: *For, input: Node, name: []const u8) Error!void {
 
 /// A slice, an array or a pointer to one.
 fn read_items(f: *For, input: Node, name: []const u8, by_pointer: bool) Error!void {
-    const items = try f.keep("in", try f.r.typed("{s}", input), input);
+    const written = try f.r.typed("{s}", input);
+    const ty = if (by_pointer) try f.r.fmt("_s.ItemsByPointer({s})", .{written}) else written;
+    const items = try f.keep("in", ty, input);
     f.length = f.length orelse try f.r.fmt("_f.{s}.len", .{items.field});
     if (std.mem.eql(u8, name, "_")) return;
     const address = if (by_pointer) "&" else "";

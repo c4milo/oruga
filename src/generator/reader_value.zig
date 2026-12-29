@@ -68,8 +68,17 @@ fn wait(r: *Reader, n: Node) Error!*const Stmt {
     const ty = try r.typed("{s}", op);
     const before = try r.prepare(op, .{ .lasts = true });
     const id: u32 = @intCast(r.waits.items.len);
-    try r.decls.appendSlice(r.gpa, try r.fmt("    const _P{d} = {s};\n", .{ id, ty }));
-    try r.waits.append(r.gpa, .{ .mark = try r.mark(r.tree.lastToken(n)) });
+    const mark = try r.mark(r.tree.lastToken(n));
+    // Each call of a function of oruga.zig has a declaration of its own. All of them in `wait_poll` could
+    // use more than the 1,000 branches that Zig allows by default.
+    try r.decls.appendSlice(r.gpa, try r.fmt(
+        \\    const _P{[id]d} = {[type]s};
+        \\    const _R{[id]d} = _s.WaitResult(_P{[id]d});{[mark]s}
+        \\    const _A{[id]d} = _s.is_promise_address(_P{[id]d});{[mark]s}
+        \\    const _W{[id]d} = _s.has_promise_wait(_P{[id]d});{[mark]s}
+        \\
+    , .{ .id = id, .type = ty, .mark = mark }));
+    try r.waits.append(r.gpa, .{ .mark = mark });
     var x = r.new_text();
     try x.write(try r.fmt("_f.w = .{{ .w{d} = ", .{id}));
     try r.copy_node(&x, op);

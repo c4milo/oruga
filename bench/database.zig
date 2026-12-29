@@ -39,6 +39,7 @@ fn Pending(comptime Result: type) type {
         polls: u32 = 0,
 
         pub const WaitResult = Result;
+        pub const waits_for_promise = false;
 
         pub fn wait_poll(pending: *@This()) ?Result {
             if (pending.polls == pending.db.pauses) return pending.value;
@@ -57,6 +58,7 @@ const Sum = struct {
     polls: u32 = 0,
 
     pub const WaitResult = error{Lost}!u64;
+    pub const waits_for_promise = false;
 
     pub fn wait_poll(sum: *Sum) ?WaitResult {
         if (sum.polls == sum.db.pauses) {
