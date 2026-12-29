@@ -51,6 +51,11 @@ CI runs all of these on each pull request.
   or Zig's std: `idle_timeout_ns`, and not `silence_ns`. The lint refuses the made-up words that it knows.
 - **Clear refusals.** When oruga refuses a function, the message says what to write in its place.
 
+## Review
+
+[REVIEW.md](REVIEW.md) says who reviews a pull request, and what stops a merge. Read it before you review one or ask
+for a review.
+
 ## Commits
 
 - The subject is `type: description` or `type(scope): description`, in 72 columns or fewer, such as
